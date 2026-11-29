@@ -12,6 +12,7 @@ from config import DINO_MODEL_ID as MODEL_ID
 from config import SAVE_UPLOAD_IMAGES
 from dtos import SearchItem
 from model.repository.user_uploads import get_embedding_by_upload_id, insert_embedding_for_upload
+from service.timing import timed
 
 from .repository import get_upload_bytes_by_id
 
@@ -125,14 +126,18 @@ def _run_clip(successful, downloaded):
 
 
 def process_and_rank_pool(scraped_items: set[SearchItem], upload_id: int) -> list[SearchItem]:
-    anchor_array = _anchor_array(upload_id)
+    with timed(logger, "rank anchor"):
+        anchor_array = _anchor_array(upload_id)
 
-    downloaded = _download_images(scraped_items)
+    with timed(logger, "rank image_downloads", items=len(scraped_items)):
+        downloaded = _download_images(scraped_items)
     if not downloaded:
         return []
 
-    ranked_pool = _run_dino(downloaded, anchor_array)
-    _run_clip(ranked_pool, downloaded)
+    with timed(logger, "rank dino", items=len(downloaded)):
+        ranked_pool = _run_dino(downloaded, anchor_array)
+    with timed(logger, "rank clip", items=len(ranked_pool)):
+        _run_clip(ranked_pool, downloaded)
 
     ranked_pool.sort(key=lambda x: x.similarity_score, reverse=True)
     return ranked_pool

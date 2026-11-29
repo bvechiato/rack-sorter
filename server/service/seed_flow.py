@@ -12,6 +12,7 @@ from service.native_search import fetch_image_search_page, upload_query_image
 from service.rank import process_and_rank_pool
 from service.scraper import build_query_params, scrape_vinted_pool
 from service.seed_mode import get_seed_mode
+from service.timing import timed
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +34,12 @@ def prepare_native_seed(upload_id: int, image_bytes: bytes, content_type: str) -
 
 def build_ranked_pool(request) -> tuple[list[SearchItem], str]:
     """Fetch candidates from the selected seed source and rank them locally."""
-    items, query_params = _fetch_candidates(request)
-    return process_and_rank_pool(items, request.uploadId), query_params
+    with timed(logger, "seed total"):
+        with timed(logger, "seed candidates"):
+            items, query_params = _fetch_candidates(request)
+        with timed(logger, "seed rank", items=len(items)):
+            ranked = process_and_rank_pool(items, request.uploadId)
+    return ranked, query_params
 
 
 def _fetch_candidates(request) -> tuple[set[SearchItem], str]:
