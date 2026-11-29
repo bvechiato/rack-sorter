@@ -55,20 +55,19 @@ def fetch_more_for_upload(upload_id: int) -> int:
         params = f"{query.query_params}&page={page}"
         # The stored params identify the seed source: native image search or the
         # deprecated keyword scraper. Neither path changes the page cursor or merge.
-        with timed(logger, "fetch_more page_fetch", page=page):
-            if "search_by_image_id=" in query.query_params:
-                native_page = fetch_image_search_page(params)
-                if native_page.total_pages is not None and page > native_page.total_pages:
-                    logger.info(
-                        "Fetch-more exhausted for upload %s: Vinted reports %s pages",
-                        upload_id,
-                        native_page.total_pages,
-                    )
-                    _page_cursor[upload_id] = page
-                    return 0
-                scraped = native_page.items
-            else:
-                scraped = scrape_vinted_pool(params)
+        if "search_by_image_id=" in query.query_params:
+            native_page = fetch_image_search_page(params)
+            if native_page.total_pages is not None and page > native_page.total_pages:
+                logger.info(
+                    "Fetch-more exhausted for upload %s: Vinted reports %s pages",
+                    upload_id,
+                    native_page.total_pages,
+                )
+                _page_cursor[upload_id] = page
+                return 0
+            scraped = native_page.items
+        else:
+            scraped = scrape_vinted_pool(params)
         known = get_item_urls_for_query(query.id)
         fresh = {item for item in scraped if item.url not in known}
         logger.info(f"Fetch-more page {page} for upload {upload_id}: {len(scraped)} scraped, {len(fresh)} unseen")

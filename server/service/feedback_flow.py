@@ -40,10 +40,9 @@ def apply_feedback_and_rerank(
         except Exception as e:
             logger.warning("Fetch-more failed for upload %d: %s; ranking the existing pool", upload_id, e)
 
-    with timed(logger, "feedback rerank", upload_id=upload_id):
-        previous_results = get_results_by_upload_id(upload_id)
-        feedback_history = get_feedback_for_upload(upload_id)
-        processed_items = rerank(previous_results, feedback_history, upload_id=upload_id)
+    previous_results = get_results_by_upload_id(upload_id)
+    feedback_history = get_feedback_for_upload(upload_id)
+    processed_items = rerank(previous_results, feedback_history, upload_id=upload_id)
     return FetchInitialResponse(pool=to_ItemResponse(processed_items))
 
 
@@ -59,8 +58,7 @@ def undo_feedback_and_rerank(upload_id: int) -> FetchInitialResponse:
         raise ValueError("no feedback to undo")
     logger.info("Undid last feedback for upload %d", upload_id)
 
-    with timed(logger, "feedback rerank", upload_id=upload_id):
-        previous_results = get_results_by_upload_id(upload_id)
-        feedback_history = get_feedback_for_upload(upload_id)
-        processed_items = rerank(previous_results, feedback_history, upload_id=upload_id)
+    previous_results = get_results_by_upload_id(upload_id)
+    feedback_history = get_feedback_for_upload(upload_id)
+    processed_items = rerank(previous_results, feedback_history, upload_id=upload_id)
     return FetchInitialResponse(pool=to_ItemResponse(processed_items))

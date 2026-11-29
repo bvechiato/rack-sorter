@@ -390,7 +390,7 @@ cd server && .venv/bin/python -m ruff check . && .venv/bin/python -m pytest test
 cd client && npm test && npm run lint && npm run typecheck && npm run build
 ```
 
-App and uvicorn logs carry millisecond timestamps (Docker passes `server/logging.yaml` to uvicorn; lifespan applies the same format for local runs). Slow phases emit `elapsed=` lines (`analyze`, `seed`, `vinted`, `rank`, `fetch_more`, `feedback`) so latency can be attributed to a phase without extra instrumentation.
+App and uvicorn logs carry millisecond timestamps (Docker passes `server/logging.yaml` to uvicorn; lifespan applies the same format for local runs). Only the slow phases emit `elapsed=` lines — `analyze clip_tags`/`analyze total`, `seed candidates`/`seed total`, `rank image_downloads`/`rank dino`/`rank clip`, `fetch_more rank_and_insert`, and `feedback fetch_more`. Everything else stays as a plain timestamped log line.
 
 There is **no browser E2E suite**, and no live Vinted calls in pytest. `scripts/verify_native_image_search.py` is an opt-in manual check gated by `RS_ALLOW_LIVE_VINTED=1`; it is never run by CI. Closest automated coverage:
 

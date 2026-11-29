@@ -49,3 +49,17 @@ def test_pool_ranking_accepts_a_stored_list_anchor(monkeypatch):
     assert result[0].similarity_score == 1.0
     assert result[0].embedding == [1.0, 0.0]
     assert result[0].clip_embedding == [0.0, 1.0]
+
+
+def test_parallel_downloads_keep_order_and_skip_failures(monkeypatch):
+    monkeypatch.setattr(
+        rank,
+        "fetch_image_bytes_from_item",
+        lambda item: None if item.url == "bad" else item.url.encode(),
+    )
+    items = [SearchItem(title=url, url=url, image_url=url) for url in ("a", "bad", "c")]
+
+    downloaded = rank._download_images(items)
+
+    assert [item.url for item, _blob in downloaded] == ["a", "c"]
+    assert [blob for _item, blob in downloaded] == [b"a", b"c"]

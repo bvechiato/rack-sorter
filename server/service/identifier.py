@@ -34,16 +34,28 @@ def get_clip_processor():
 
 CONCEPT_VOCABULARY = list(dict.fromkeys(CANDIDATE_TAGS))
 
+# Fixed vocabularies (tags, colours, categories) are reused on every upload. Free-text
+# aesthetic phrases also pass through here, so the cache is bounded and cleared if large.
+_text_embeddings_cache: dict[tuple[str, ...], np.ndarray] = {}
+
 
 def get_text_embeddings(texts: list[str]) -> np.ndarray:
-    """Normalised 512-dim FashionCLIP text embeddings, one row per input string."""
+    """Normalised FashionCLIP text vectors, cached by the exact label tuple."""
+    key = tuple(texts)
+    cached = _text_embeddings_cache.get(key)
+    if cached is not None:
+        return cached
     proc = get_clip_processor()
     mdl = get_clip_model()
-    inputs = proc(text=texts, return_tensors="pt", padding=True)
+    inputs = proc(text=list(texts), return_tensors="pt", padding=True)
     with torch.no_grad():
         text_features = mdl.get_text_features(**inputs)
         text_features = text_features / text_features.norm(dim=-1, keepdim=True)
-    return text_features.numpy()
+    vectors = text_features.numpy()
+    if len(_text_embeddings_cache) > 512:
+        _text_embeddings_cache.clear()
+    _text_embeddings_cache[key] = vectors
+    return vectors
 
 
 def precompute_concept_embeddings(concepts: list[str]) -> np.ndarray:
@@ -85,16 +97,30 @@ def extract_tags_from_image(image_bytes: bytes) -> dict:
     }
 
 
+def _image_features(image: Image) -> np.ndarray:
+    """Normalised FashionCLIP image vector for a PIL image."""
+    proc = get_clip_processor()
+    mdl = get_clip_model()
+    inputs = proc(images=image, return_tensors="pt")
+    with torch.no_grad():
+        features = mdl.get_image_features(**inputs)
+        features = features / features.norm(dim=-1, keepdim=True)
+    return features.squeeze().numpy()
+
+
+def _candidate_probabilities(image: Image, candidate_tags: list[str]) -> np.ndarray:
+    """Softmax over cached text vectors and one image pass, including CLIP's logit scale."""
+    text_features = get_text_embeddings(candidate_tags)
+    image_features = _image_features(image).reshape(1, -1)
+    scale = float(get_clip_model().logit_scale.exp().item())
+    logits = image_features @ text_features.T * scale
+    return torch.softmax(torch.from_numpy(logits), dim=-1).numpy()[0]
+
+
 def zero_shot_classification(image: Image, candidate_tags: list[str], limit: int = 5) -> dict:
     # Duplicate labels would get identical scores and survive into the top N twice.
     candidate_tags = list(dict.fromkeys(candidate_tags))
-    proc = get_clip_processor()
-    mdl = get_clip_model()
-    inputs = proc(text=candidate_tags, images=image, return_tensors="pt", padding=True)
-    with torch.no_grad():
-        outputs = mdl(**inputs)
-        logits_per_image = outputs.logits_per_image
-        probs = logits_per_image.softmax(dim=-1).numpy()[0]
+    probs = _candidate_probabilities(image, candidate_tags)
 
     sorted_pairs = sorted(zip(candidate_tags, probs), key=lambda x: x[1], reverse=True)
 
@@ -111,12 +137,6 @@ def zero_shot_classification(image: Image, candidate_tags: list[str], limit: int
 
 
 def get_single_clip_embedding(image_bytes: bytes) -> np.ndarray:
-    """Helper to generate a clean, normalized 512-dim FashionCLIP vector from image bytes."""
+    """Helper to generate a clean, normalized FashionCLIP vector from image bytes."""
     image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    proc = get_clip_processor()
-    mdl = get_clip_model()
-    inputs = proc(images=image, return_tensors="pt")
-    with torch.no_grad():
-        features = mdl.get_image_features(**inputs)
-        features /= features.norm(dim=-1, keepdim=True)
-    return features.squeeze().numpy()
+    return _image_features(image)

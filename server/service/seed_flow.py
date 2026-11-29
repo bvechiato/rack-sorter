@@ -37,8 +37,7 @@ def build_ranked_pool(request) -> tuple[list[SearchItem], str]:
     with timed(logger, "seed total"):
         with timed(logger, "seed candidates"):
             items, query_params = _fetch_candidates(request)
-        with timed(logger, "seed rank", items=len(items)):
-            ranked = process_and_rank_pool(items, request.uploadId)
+        ranked = process_and_rank_pool(items, request.uploadId)
     return ranked, query_params
 
 

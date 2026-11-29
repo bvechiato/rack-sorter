@@ -14,7 +14,6 @@ import curl_cffi
 from curl_cffi import requests
 
 from dtos import SearchItem
-from service.timing import timed
 
 logger = logging.getLogger(__name__)
 
@@ -46,9 +45,8 @@ class NativePage:
 
 def _guest_session() -> requests.Session:
     """Mint anonymous cookies with a homepage GET; the upload and catalog need them."""
-    with timed(logger, "vinted guest_session"):
-        session = requests.Session()
-        response = session.get(f"{VINTED_HOST}/", impersonate=IMPERSONATE, timeout=TIMEOUT)
+    session = requests.Session()
+    response = session.get(f"{VINTED_HOST}/", impersonate=IMPERSONATE, timeout=TIMEOUT)
     if response.status_code != 200:
         raise NativeSearchError(f"Vinted guest session failed ({response.status_code})")
     return session
@@ -67,15 +65,14 @@ def upload_query_image(image_bytes: bytes, content_type: str = "image/jpeg") -> 
         data=image_bytes,
     )
     try:
-        with timed(logger, "vinted image_upload", bytes=len(image_bytes)):
-            response = session.post(
-                f"{API_HOST}{UPLOAD_PATH}",
-                headers={"Platform": "web", "X-Next-App": "marketplace-web", "Locale": "en-GB"},
-                multipart=multipart,
-                data={"photo_type": "query_image"},
-                impersonate=IMPERSONATE,
-                timeout=TIMEOUT,
-            )
+        response = session.post(
+            f"{API_HOST}{UPLOAD_PATH}",
+            headers={"Platform": "web", "X-Next-App": "marketplace-web", "Locale": "en-GB"},
+            multipart=multipart,
+            data={"photo_type": "query_image"},
+            impersonate=IMPERSONATE,
+            timeout=TIMEOUT,
+        )
     finally:
         multipart.close()
     if response.status_code != 200:
@@ -92,18 +89,16 @@ def upload_query_image(image_bytes: bytes, content_type: str = "image/jpeg") -> 
 def fetch_image_search_page(params: str) -> NativePage:
     """Fetch one catalog page of image-search results and parse its RSC payload."""
     session = _guest_session()
-    with timed(logger, "vinted catalog_fetch"):
-        response = session.get(
-            f"{VINTED_HOST}{CATALOG_PATH}?{params}",
-            headers={"Accept-Language": "en-GB,en;q=0.9"},
-            impersonate=IMPERSONATE,
-            timeout=TIMEOUT,
-        )
+    response = session.get(
+        f"{VINTED_HOST}{CATALOG_PATH}?{params}",
+        headers={"Accept-Language": "en-GB,en;q=0.9"},
+        impersonate=IMPERSONATE,
+        timeout=TIMEOUT,
+    )
     if response.status_code != 200:
         raise NativeSearchError(f"Vinted image-search catalog failed ({response.status_code})")
 
-    with timed(logger, "vinted rsc_parse"):
-        page = parse_catalog_html(response.text)
+    page = parse_catalog_html(response.text)
     if not page.items:
         raise NativeSearchError("Vinted image-search catalog contained no usable items")
     return page

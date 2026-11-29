@@ -18,12 +18,8 @@ def analyze_upload(contents: bytes, content_type: str) -> tuple[int, dict]:
     with timed(logger, "analyze total"):
         with timed(logger, "analyze clip_tags"):
             analysis_payload = extract_tags_from_image(contents)
-        with timed(logger, "analyze dino_anchor"):
-            dino_embedding = process_and_normalise(contents).squeeze().numpy().tolist()
-        with timed(logger, "analyze clip_anchor"):
-            clip_embedding = get_single_clip_embedding(contents).tolist()
-        with timed(logger, "analyze persist"):
-            upload_id = save_user_upload(contents, analysis_payload, dino_embedding, clip_embedding)
-        with timed(logger, "analyze native_seed"):
-            prepare_native_seed(upload_id, contents, content_type)
+        dino_embedding = process_and_normalise(contents).squeeze().numpy().tolist()
+        clip_embedding = get_single_clip_embedding(contents).tolist()
+        upload_id = save_user_upload(contents, analysis_payload, dino_embedding, clip_embedding)
+        prepare_native_seed(upload_id, contents, content_type)
     return upload_id, analysis_payload

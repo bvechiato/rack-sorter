@@ -1,5 +1,7 @@
 import io
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import cloudscraper
 import numpy as np
@@ -23,6 +25,11 @@ processor = None
 model = None
 
 BATCH_SIZE = 16
+IMAGE_DOWNLOAD_WORKERS = 8
+
+# One cloudscraper per worker thread: reusing a session avoids per-item setup, while
+# thread-local storage keeps concurrent GETs off a single requests.Session.
+_image_scrapers = threading.local()
 
 
 def get_dino_processor():
@@ -43,11 +50,13 @@ def get_dino_model():
 
 def get_clip_processor():
     from service.identifier import get_clip_processor as _get
+
     return _get()
 
 
 def get_clip_model():
     from service.identifier import get_clip_model as _get
+
     return _get()
 
 
@@ -69,10 +78,12 @@ def _anchor_array(upload_id: int) -> np.ndarray:
 
 
 def _download_images(scraped_items):
-    """Fetch image bytes for every item; skip items whose download fails."""
+    """Fetch image bytes in parallel, preserving input order; skip failed downloads."""
+    items = list(scraped_items)
+    with ThreadPoolExecutor(max_workers=IMAGE_DOWNLOAD_WORKERS) as executor:
+        images = list(executor.map(fetch_image_bytes_from_item, items))
     downloaded = []
-    for item in scraped_items:
-        image = fetch_image_bytes_from_item(item)
+    for item, image in zip(items, images):
         if image is None:
             logger.warning("Skipping item, image not found")
             continue
@@ -89,7 +100,7 @@ def _run_dino(downloaded, anchor_array):
     mdl = get_dino_model()
     successful = []
     for start in range(0, len(downloaded), BATCH_SIZE):
-        batch = downloaded[start:start + BATCH_SIZE]
+        batch = downloaded[start : start + BATCH_SIZE]
         try:
             images = [Image.open(io.BytesIO(blob)).convert("L").convert("RGB") for (_, blob) in batch]
             inputs = proc(images=images, return_tensors="pt")
@@ -114,7 +125,7 @@ def _run_clip(successful, downloaded):
     model = get_clip_model()
     items = successful
     for start in range(0, len(items), BATCH_SIZE):
-        batch_items = items[start:start + BATCH_SIZE]
+        batch_items = items[start : start + BATCH_SIZE]
         batch = [(it, by_item[it]) for it in batch_items]
         images = [Image.open(io.BytesIO(blob)).convert("RGB") for (_, blob) in batch]
         inputs = proc(images=images, return_tensors="pt")
@@ -126,8 +137,7 @@ def _run_clip(successful, downloaded):
 
 
 def process_and_rank_pool(scraped_items: set[SearchItem], upload_id: int) -> list[SearchItem]:
-    with timed(logger, "rank anchor"):
-        anchor_array = _anchor_array(upload_id)
+    anchor_array = _anchor_array(upload_id)
 
     with timed(logger, "rank image_downloads", items=len(scraped_items)):
         downloaded = _download_images(scraped_items)
@@ -157,15 +167,23 @@ def process_and_normalise(image_bytes):
     return features
 
 
+def get_image_scraper():
+    """One cloudscraper per worker thread; created lazily, never at import time."""
+    scraper = getattr(_image_scrapers, "scraper", None)
+    if scraper is None:
+        scraper = cloudscraper.create_scraper()
+        _image_scrapers.scraper = scraper
+    return scraper
+
+
 def fetch_image_bytes_from_item(item: SearchItem) -> bytes:
     """Fetches image bytes from a given item using cloudscraper."""
-    scraper = cloudscraper.create_scraper()
     image_url = item.image_url
     if not image_url:
         logger.warning("No image URL found for item: %s", item.title)
         return None
 
-    response = scraper.get(image_url, timeout=3)
+    response = get_image_scraper().get(image_url, timeout=3)
     if response.status_code != 200:
         logger.warning("Failed to fetch image from %s, status code: %s", image_url, response.status_code)
         return None
@@ -174,9 +192,7 @@ def fetch_image_bytes_from_item(item: SearchItem) -> bytes:
 
 def fetch_image_bytes_from_url(url: str) -> bytes:
     """Fetches image bytes from a given item using cloudscraper."""
-    scraper = cloudscraper.create_scraper()
-
-    response = scraper.get(url, timeout=3)
+    response = get_image_scraper().get(url, timeout=3)
     if response.status_code != 200:
         logger.warning("Failed to fetch image from %s, status code: %s", url, response.status_code)
         return None
