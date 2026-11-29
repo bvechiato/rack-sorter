@@ -12,6 +12,7 @@ from typing import Dict
 
 from model.repository.query import get_query_by_upload_id
 from model.repository.search_items import get_item_urls_for_query, insert_search_items
+from service.native_search import fetch_image_search_page
 from service.rank import process_and_rank_pool
 from service.scraper import scrape_vinted_pool
 
@@ -51,7 +52,19 @@ def fetch_more_for_upload(upload_id: int) -> int:
             return 0
 
         params = f"{query.query_params}&page={page}"
-        scraped = scrape_vinted_pool(params)
+        # The stored params identify the seed source: native image search or the
+        # deprecated keyword scraper. Neither path changes the page cursor or merge.
+        if "search_by_image_id=" in query.query_params:
+            native_page = fetch_image_search_page(params)
+            if native_page.total_pages is not None and page > native_page.total_pages:
+                logger.info(
+                    "Fetch-more exhausted for upload %s: Vinted reports %s pages", upload_id, native_page.total_pages
+                )
+                _page_cursor[upload_id] = page
+                return 0
+            scraped = native_page.items
+        else:
+            scraped = scrape_vinted_pool(params)
         known = get_item_urls_for_query(query.id)
         fresh = {item for item in scraped if item.url not in known}
         logger.info(f"Fetch-more page {page} for upload {upload_id}: {len(scraped)} scraped, {len(fresh)} unseen")

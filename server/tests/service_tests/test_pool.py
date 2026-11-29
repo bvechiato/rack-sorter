@@ -2,6 +2,7 @@ import pytest
 
 from dtos import QueryDTO, SearchItem
 from service import pool
+from service.native_search import NativePage
 
 
 def _item(url: str) -> SearchItem:
@@ -91,3 +92,34 @@ def test_fetch_more_duplicate_page_adds_nothing(monkeypatch):
     assert pool.fetch_more_for_upload(42) == 0
     # The cursor still moves so the next feedback asks for a different page.
     assert pool._page_cursor[42] == 2
+
+
+def test_fetch_more_uses_native_page_for_image_seeded_query(monkeypatch):
+    _stub_query(monkeypatch, params="search_by_image_id=06_abc")
+    monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: set())
+    monkeypatch.setattr(pool, "process_and_rank_pool", lambda items, uid: list(items))
+    monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
+    seen = []
+
+    def fake_native(params):
+        seen.append(params)
+        return NativePage(items={_item(f"n{len(seen)}")}, total_pages=10)
+
+    monkeypatch.setattr(pool, "fetch_image_search_page", fake_native)
+    monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: pytest.fail("keyword scraper must not run"))
+
+    assert pool.fetch_more_for_upload(42) == 1
+    assert seen == ["search_by_image_id=06_abc&page=2"]
+
+
+def test_fetch_more_stops_at_native_total_pages(monkeypatch):
+    _stub_query(monkeypatch, params="search_by_image_id=06_abc")
+    pool._page_cursor[42] = 2
+    monkeypatch.setattr(
+        pool,
+        "fetch_image_search_page",
+        lambda params: NativePage(items={_item("x")}, total_pages=2),
+    )
+    monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: pytest.fail("no page past total_pages"))
+
+    assert pool.fetch_more_for_upload(42) == 0

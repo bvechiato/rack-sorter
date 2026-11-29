@@ -59,6 +59,25 @@ def insert_user_upload(image_path: str | None, embedding: list[float], clip_embe
         return cursor.lastrowid
 
 
+def set_search_by_image_id(upload_id: int, image_id: str) -> None:
+    """Store the Vinted query-image id produced during /analyze."""
+    with db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE user_uploads SET search_by_image_id = ? WHERE id = ?",
+            (image_id, upload_id),
+        )
+
+
+def get_search_by_image_id(upload_id: int) -> str | None:
+    """Return the stored Vinted image id, or None when the upload has none."""
+    with db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT search_by_image_id FROM user_uploads WHERE id = ?", (upload_id,))
+        result = cursor.fetchone()
+    return result[0] if result else None
+
+
 def get_clip_embedding_by_upload_id(upload_id: int):
     """Return the stored FashionCLIP anchor as a 512-d float32 array, or None."""
     with db_connection() as conn:
@@ -69,4 +88,3 @@ def get_clip_embedding_by_upload_id(upload_id: int):
     if not result or result[0] is None:
         return None
     return np.frombuffer(result[0], dtype=np.float32)
-

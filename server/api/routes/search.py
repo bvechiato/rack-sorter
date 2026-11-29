@@ -13,13 +13,11 @@ from api.models import (
 )
 from model.mapper import to_ItemResponse
 from model.repository.feedback import get_last_feedback_for_upload
-from model.repository.search_items import SearchItem
 from service.eval_db import save_query_to_db
 from service.feedback_flow import apply_feedback_and_rerank, undo_feedback_and_rerank
 from service.pool import reset_page_cursor
 from service.profile import build_trait_profile
-from service.rank import process_and_rank_pool
-from service.scraper import build_query_params, scrape_vinted_pool
+from service.seed_flow import build_ranked_pool
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +26,8 @@ router = APIRouter()
 
 @router.post("/fetch_initial")
 async def fetch_initial(bg_tasks: BackgroundTasks, request: FetchInitialRequest) -> FetchInitialResponse:
-    query_params = build_query_params(request)
+    processed_items, query_params = build_ranked_pool(request)
     logger.info("Constructed Query Parameters: %s", query_params)
-    items: set[SearchItem] = scrape_vinted_pool(query_params)
-    processed_items = process_and_rank_pool(items, request.uploadId)
     bg_tasks.add_task(
         save_query_to_db, request.uploadId, request.keyword.replace(" ", "+"), query_params, processed_items
     )
