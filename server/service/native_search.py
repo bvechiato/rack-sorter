@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+import curl_cffi
 from curl_cffi import requests
 
 from dtos import SearchItem
@@ -55,14 +56,25 @@ def upload_query_image(image_bytes: bytes, content_type: str = "image/jpeg") -> 
     """Upload the reference photo and return its ``search_by_image_id``."""
     extension = {"image/png": "png", "image/webp": "webp"}.get(content_type, "jpg")
     session = _guest_session()
-    response = session.post(
-        f"{API_HOST}{UPLOAD_PATH}",
-        headers={"Platform": "web", "X-Next-App": "marketplace-web", "Locale": "en-GB"},
-        files={"stream": (f"search-by-image-crop.{extension}", image_bytes, content_type)},
-        data={"photo_type": "query_image"},
-        impersonate=IMPERSONATE,
-        timeout=TIMEOUT,
+    # curl_cffi has no requests-style `files=`; it uses a CurlMime that must be closed.
+    multipart = curl_cffi.CurlMime()
+    multipart.addpart(
+        name="stream",
+        filename=f"search-by-image-crop.{extension}",
+        content_type=content_type,
+        data=image_bytes,
     )
+    try:
+        response = session.post(
+            f"{API_HOST}{UPLOAD_PATH}",
+            headers={"Platform": "web", "X-Next-App": "marketplace-web", "Locale": "en-GB"},
+            multipart=multipart,
+            data={"photo_type": "query_image"},
+            impersonate=IMPERSONATE,
+            timeout=TIMEOUT,
+        )
+    finally:
+        multipart.close()
     if response.status_code != 200:
         raise NativeSearchError(f"Vinted query-image upload failed ({response.status_code})")
     try:

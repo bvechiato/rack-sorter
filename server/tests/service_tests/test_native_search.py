@@ -41,6 +41,18 @@ class FakeResponse:
         return self._json
 
 
+class FakeMime:
+    def __init__(self):
+        self.parts = []
+        self.closed = False
+
+    def addpart(self, **kwargs):
+        self.parts.append(kwargs)
+
+    def close(self):
+        self.closed = True
+
+
 class FakeSession:
     def __init__(self, responses):
         self.responses = responses
@@ -62,6 +74,8 @@ def _patch_session(monkeypatch, session):
 def test_upload_query_image_posts_photo_type_and_returns_id(monkeypatch):
     session = FakeSession([FakeResponse(), FakeResponse(json_data={"id": "06_abc"})])
     _patch_session(monkeypatch, session)
+    mime = FakeMime()
+    monkeypatch.setattr(native.curl_cffi, "CurlMime", lambda: mime)
 
     image_id = native.upload_query_image(b"bytes", "image/webp")
 
@@ -71,7 +85,17 @@ def test_upload_query_image_posts_photo_type_and_returns_id(monkeypatch):
     assert method == "POST"
     assert url == "https://api.vinted.co.uk/images/public/api/v2/images"
     assert kwargs["data"] == {"photo_type": "query_image"}
-    assert kwargs["files"]["stream"][0] == "search-by-image-crop.webp"
+    assert "files" not in kwargs
+    assert kwargs["multipart"] is mime
+    assert mime.parts == [
+        {
+            "name": "stream",
+            "filename": "search-by-image-crop.webp",
+            "content_type": "image/webp",
+            "data": b"bytes",
+        }
+    ]
+    assert mime.closed
     assert kwargs["impersonate"] == "chrome124"
 
 
