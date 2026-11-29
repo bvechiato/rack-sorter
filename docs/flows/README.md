@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task.
 
-Last verified: **2026-11-27**, working tree at `6c18a6f` + native image-search changes.
+Last verified: **2026-11-29**, branch `issue-58-native-image-search` at `ba4dd8b` + logging changes.
 
 ## System map
 
@@ -389,6 +389,8 @@ Run the repository checks:
 cd server && .venv/bin/python -m ruff check . && .venv/bin/python -m pytest tests -q
 cd client && npm test && npm run lint && npm run typecheck && npm run build
 ```
+
+App and uvicorn logs carry millisecond timestamps (Docker passes `server/logging.yaml` to uvicorn; lifespan applies the same format for local runs). Slow phases emit `elapsed=` lines (`analyze`, `seed`, `vinted`, `rank`, `fetch_more`, `feedback`) so latency can be attributed to a phase without extra instrumentation.
 
 There is **no browser E2E suite**, and no live Vinted calls in pytest. `scripts/verify_native_image_search.py` is an opt-in manual check gated by `RS_ALLOW_LIVE_VINTED=1`; it is never run by CI. Closest automated coverage:
 
