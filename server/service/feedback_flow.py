@@ -15,6 +15,7 @@ from model.repository.feedback import (
 from service.pool import fetch_more_for_upload
 from service.repository import get_results_by_upload_id
 from service.rerank import rerank
+from service.timing import timed
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,8 @@ def apply_feedback_and_rerank(
 
     if fetch_more:
         try:
-            fetch_more_for_upload(upload_id)
+            with timed(logger, "feedback fetch_more", upload_id=upload_id):
+                fetch_more_for_upload(upload_id)
         except Exception as e:
             logger.warning("Fetch-more failed for upload %d: %s; ranking the existing pool", upload_id, e)
 

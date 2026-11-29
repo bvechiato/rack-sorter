@@ -20,7 +20,19 @@ class _ProbeNoiseFilter(logging.Filter):
         return "/health" not in message and "/v1/models" not in message
 
 
-logging.basicConfig(level=logging.INFO)
+LOG_FORMAT = "%(asctime)s.%(msecs)03d %(levelname)-5s %(name)s: %(message)s"
+DATE_FORMAT = "%Y-%m-%dT%H:%M:%S"
+
+
+def apply_log_format() -> None:
+    """Timestamp app and uvicorn logs after uvicorn installs its own handlers."""
+    formatter = logging.Formatter(LOG_FORMAT, datefmt=DATE_FORMAT)
+    for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+        for handler in logging.getLogger(name).handlers:
+            handler.setFormatter(formatter)
+
+
+logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, datefmt=DATE_FORMAT)
 
 logging.getLogger("uvicorn.access").addFilter(_ProbeNoiseFilter())
 logger = logging.getLogger(__name__)
@@ -28,6 +40,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    apply_log_format()
+
     # Schema is owned by Alembic; import here to keep module import side-effect free.
     from alembic import command
     from alembic.config import Config

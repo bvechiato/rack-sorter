@@ -19,3 +19,7 @@ Diagram rules: 8–14 nodes per flow, 12–18 for the system map. Short labels; 
 Do not invent E2E coverage. This repository has no browser E2E suite; use the manual checklist and coverage table in `docs/flows/README.md`.
 
 Additional repo rules (no import-time side effects, local check commands) remain in `CONTRIBUTING.md`.
+
+## Git actions require explicit permission
+
+Do not commit, stage, push, switch/reset branches, or open/merge pull requests unless the user explicitly asks for that action in the current request. Finishing an implementation means leaving the changes in the working tree; if in doubt, ask first.

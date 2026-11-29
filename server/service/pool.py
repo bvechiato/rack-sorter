@@ -15,6 +15,7 @@ from model.repository.search_items import get_item_urls_for_query, insert_search
 from service.native_search import fetch_image_search_page
 from service.rank import process_and_rank_pool
 from service.scraper import scrape_vinted_pool
+from service.timing import timed
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,9 @@ def fetch_more_for_upload(upload_id: int) -> int:
             native_page = fetch_image_search_page(params)
             if native_page.total_pages is not None and page > native_page.total_pages:
                 logger.info(
-                    "Fetch-more exhausted for upload %s: Vinted reports %s pages", upload_id, native_page.total_pages
+                    "Fetch-more exhausted for upload %s: Vinted reports %s pages",
+                    upload_id,
+                    native_page.total_pages,
                 )
                 _page_cursor[upload_id] = page
                 return 0
@@ -73,8 +76,9 @@ def fetch_more_for_upload(upload_id: int) -> int:
             _page_cursor[upload_id] = page
             return 0
 
-        processed = process_and_rank_pool(fresh, upload_id)
-        insert_search_items(query.id, processed)
+        with timed(logger, "fetch_more rank_and_insert", fresh=len(fresh)):
+            processed = process_and_rank_pool(fresh, upload_id)
+            insert_search_items(query.id, processed)
         _page_cursor[upload_id] = page
         logger.info(f"Fetch-more appended {len(processed)} items to query {query.id}")
         return len(processed)
