@@ -65,6 +65,17 @@ def test_upgrade_is_idempotent(tmp_path, monkeypatch):
     assert version == ScriptDirectory.from_config(cfg).get_current_head()
 
 
+def test_upgrade_adds_native_image_id_column(tmp_path, monkeypatch):
+    db = tmp_path / "native.db"
+    monkeypatch.setattr(config, "DB_PATH", str(db))
+
+    command.upgrade(_alembic_config(), "head")
+
+    with sqlite3.connect(db) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(user_uploads)")}
+    assert "search_by_image_id" in columns
+
+
 def test_app_startup_applies_migrations(tmp_path, monkeypatch):
     db = tmp_path / "app.db"
     monkeypatch.setattr(config, "DB_PATH", str(db))

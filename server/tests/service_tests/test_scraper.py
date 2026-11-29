@@ -68,3 +68,17 @@ def test_scraper_deduplicates_and_filters_non_vinted_images(monkeypatch):
     first_item = next(iter(items))
     assert first_item.url == "https://www.vinted.co.uk/itm/1"
     assert first_item.title == "A"
+
+
+def test_build_query_params_can_omit_keyword_for_native_path():
+    request = SimpleNamespace(
+        keyword="blue dress",
+        selectedCategory="",
+        selectedColors="",
+        selectedSizes="",
+        maxPrice="50",
+        selectedConditions="",
+    )
+
+    assert scraper.build_query_params(request) == "search_text=blue+dress&price_to=50&currency=GBP"
+    assert scraper.build_query_params(request, include_keyword=False) == "price_to=50&currency=GBP"

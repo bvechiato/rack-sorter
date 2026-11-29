@@ -2,11 +2,11 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task.
 
-Last verified: **2026-11-25**, working tree at `19bf37c`.
+Last verified: **2026-11-27**, working tree at `6c18a6f` + native image-search changes.
 
 ## System map
 
-How the browser, routes, services, external systems and storage connect. Routes never touch SQLite; reads and writes go through services. Edge colours: blue = browser, purple = route → service, green = service → service/storage, orange = external fetch, red dashed = known limitation. Shapes: stadium = client entry, hexagon = route, subroutine = service, circle = ML model, cylinder = datastore/source.
+How the browser, routes, services, external systems and storage connect. Routes never touch SQLite; reads and writes go through services. Flow orchestration lives in services (`analysis_flow`, `seed_flow`, `feedback_flow`) — routes only adapt HTTP to those calls. Edge colours: blue = browser, purple = route → service, green = service → service/storage, orange = external fetch, red dashed = known limitation. Shapes: stadium = client entry, hexagon = route, subroutine = service, circle = ML model, cylinder = datastore/source.
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ flowchart LR
 
     subgraph Services["ML + search services · green"]
         EV[["eval_db / repository"]]
-        SC[["Vinted scraper"]]
+        SEED[["Image seed + keyword fallback"]]
         DN(("DINOv2 rank"))
         CL(("FashionCLIP"))
         FD[["Feedback + trait fold"]]
@@ -47,7 +47,7 @@ flowchart LR
     end
 
     subgraph External["External · orange"]
-        VI[("Vinted + image CDN")]
+        VI[("Vinted: guest upload, catalog, image CDN")]
     end
 
     subgraph Storage["Storage · grey"]
@@ -68,7 +68,8 @@ flowchart LR
 
     AN --> CL
     AN --> EV
-    FI --> SC
+    AN --> SEED
+    FI --> SEED
     FI --> DN
     RR --> FD
     TP --> PR
@@ -76,15 +77,15 @@ flowchart LR
     DN --> CL
     DN --> EV
     FD --> EV
-    FD -->|fetch_more| SC
+    FD -->|fetch_more| SEED
     FD -->|fetch_more| DN
     FD -->|trait axes| CL
     PR --> CL
     PR --> EV
-    EV <-->|anchor, pool, feedback| DB
+    EV <-->|anchor, image id, pool, feedback| DB
     EV -->|dev only| FS
 
-    SC --> VI
+    SEED --> VI
 
     F1 -.-> FI
     F2 -.-> EV
@@ -93,16 +94,16 @@ flowchart LR
 
     class UI,API client
     class AN,FI,RR,UF,TP,LF route
-    class EV,SC,DN,CL,FD,PR service
+    class EV,SEED,DN,CL,FD,PR service
     class VI external
     class DB,FS storage
     class F1,F2 fault
 
     linkStyle 0,1,2,3,4,5,6 stroke:#4aa3ff,stroke-width:2px
-    linkStyle 7,8,9,10,11,12,27 stroke:#a78bfa,stroke-width:2px
-    linkStyle 13,14,15,16,17,18,19,20,21,22,26 stroke:#34d399,stroke-width:2px
-    linkStyle 23 stroke:#fb923c,stroke-width:2px
-    linkStyle 24,25 stroke:#ff5a5a,stroke-width:2px,stroke-dasharray: 5 3
+    linkStyle 7,8,9,10,11,12,13,28 stroke:#a78bfa,stroke-width:2px
+    linkStyle 14,15,16,17,18,19,20,21,22,23,27 stroke:#34d399,stroke-width:2px
+    linkStyle 24 stroke:#fb923c,stroke-width:2px
+    linkStyle 25,26 stroke:#ff5a5a,stroke-width:2px,stroke-dasharray: 5 3
 ```
 
 ## Flow index
@@ -128,7 +129,12 @@ flowchart TD
 
     U[Upload image] --> A[POST /analyze]
     A --> C[FashionCLIP zero-shot]
-    C --> S[(SQLite: upload + vectors)]
+    A --> NU[Guest upload query image]
+    NU --> NID[(Vinted image id)]
+    NID --> S[(SQLite: upload + vectors + image id)]
+    NU -. upload fails .-> KF[No id: keyword at search]
+    KF --> S
+    C --> S
     S --> R[upload_id + tags]
     R --> K[Seed keyword / colour / category]
     K --> P[Open filters]
@@ -147,6 +153,8 @@ flowchart TD
 - A search needs an analyzed upload; the client rejects keyword-only input before a request. Direct `/fetch_initial` calls with `uploadId: 0` return 500 (F1).
 - API errors reach the user with the server's detail.
 - Only the anchor's DINO and FashionCLIP vectors are stored by default. The image file is written only with `RS_SAVE_UPLOAD_IMAGES=1` (dev), is never publicly served, and the preview is a local `FileReader` URL. Ranking and trait steering use the stored vectors.
+- `/analyze` also makes a best-effort guest upload of the reference photo (`photo_type=query_image`) and stores the returned `search_by_image_id` on `user_uploads` (migration 0003). No local image persistence is required. A failed upload is logged and analysis still succeeds; the missing id sends the next search down the keyword fallback.
+- `RS_SEED_MODE=keyword` skips the upload entirely. The mode is read per request, so changing the env var plus a process restart is enough — no rebuild.
 - There are no auth or ownership checks (F6).
 
 ## Flow 02: Filtered initial search
@@ -160,14 +168,14 @@ flowchart TD
     A[Apply filters] --> K{keyword?}
     K -- no --> KE[Toast]
     K -- yes --> Q[POST /fetch_initial]
-    Q --> B[Build Vinted query]
-    B --> V[(Vinted)]
-    V --> P[Parse listings]
+    Q -- native: image id + filters --> V[(Vinted)]
+    Q -- keyword fallback: search_text + filters --> V
+    V --> P[Parse RSC or HTML]
     P --> D[DINO + CLIP batch 16]
     D --> R[Sort by cosine]
     R --> S[(Persist query + pool)]
     S --> G[Render grid]
-    V -. non-200 .-> ERR[Upstream or batch failure]
+    V -. keyword non-200 / batch failure .-> ERR[Upstream or batch failure]
     D -. DINO batch .-> ERR
     D -. CLIP .-> ERR
     S -. async write .-> F2[⚠ F2 feedback race]
@@ -177,11 +185,12 @@ flowchart TD
 
 **Gotchas & rules**
 
-- Filters become Vinted query params; `See all` adds no category constraint.
+- Filters become Vinted query params; `See all` adds no category constraint. On the native path the params are `search_by_image_id=<id>` plus colour/category/size/price/condition — `search_text` is dropped (the keyword stays an analysis input only). Some filters may be ignored by Vinted; there is no local re-filtering in v1.
 - The scrape overlay and the busy flag are both selectors over one `status`: `scraping` drives the overlay, while `scraping | reranking` drives `loading` for cards and style chips. Undo is tracked separately by the undo stage and does not disable the grid.
-- DINOv2 cosine similarity ranks the pool; FashionCLIP vectors are computed at ingest for later trait steering.
+- DINOv2 cosine similarity ranks the pool; FashionCLIP vectors are computed at ingest for later trait steering. Vinted's ordinal `searchScore` is parsed into item metadata (`vinted_search_score`) only — it never ranks, reorders, or reaches the client.
 - The DB write is a background task, so immediate feedback can race it (F2).
-- Vinted non-200 → 502. Failed image downloads skip the item; DINO runs in batches of 16 and one bad image drops the whole batch, while an uncaught CLIP batch error fails the request (500).
+- Native seeding fails strictly: a non-200, missing image id, or zero parsed items falls back to the deprecated keyword scraper for that `/fetch_initial` (logged, no client error). A keyword-path non-200 still → 502. Native results come from the catalog HTML/RSC payload; the keyword path still parses `feed-grid__item|item-box` divs.
+- Failed image downloads skip the item; DINO runs in batches of 16 and one bad image drops the whole batch, while an uncaught CLIP batch error fails the request (500).
 
 ## Flow 03: More / Less feedback
 
@@ -207,8 +216,8 @@ sequenceDiagram
         API->>FB: apply_feedback_and_rerank
         FB->>DB: insert rerank_feedback
         alt fetch_more allowed
-            FB->>V: scrape next page
-            V-->>FB: listings
+            FB->>V: fetch next catalog page (native or keyword)
+            V-->>FB: listings (RSC or HTML)
             FB->>ML: rank + insert unseen
         else no fetch or page cap
             Note over FB: rank existing pool
@@ -225,7 +234,7 @@ sequenceDiagram
 **Gotchas & rules**
 
 - One tap = one event with `concept: null`; the client resets its counter whenever it asks for a page, even if zero items arrive.
-- Page fetch is fail-soft: failures rank the existing pool; the in-process cursor walks pages 2–8.
+- Page fetch is fail-soft: failures rank the existing pool; the in-process cursor walks pages 2–8 regardless of seed source. Native pages come from `search_by_image_id` params stored in the query; if Vinted reports fewer than 8 pages, paging stops early. There is no mode switch mid-session — a failed native page is skipped, not replaced with a keyword page.
 - Feedback is keyed by `upload_id` and replayed in full on every rerank; per-phrase and per-trait dedupe happens when the history is folded.
 - Undo: a fixed "Undo last feedback" button reverts the most recent physical trait pick or visual MORE/LESS card tap and re-ranks the existing pool with no page fetch. Undo gives back the cadence slot the removed event consumed (clamped at zero): "rate another 2" → add → "1" → undo → back to "2", so add-then-undo never triggers an unwanted scrape. Aesthetic phrases are excluded because they are removed by untoggling their chip in the StyleStrip. Undo requires an explicit confirm and never auto-reranks (reranking could drop an item from the grid).
 - The undo bar is an explicit `hidden → preview → confirming → undoing` stage in `state/search.ts`. Cancel returns to preview, Cancel is unavailable and Confirm is disabled while undo is in flight (a failed confirm reopens it only if it was still pending), and a successful undo promotes the next-most-recent event (or hides). An aesthetic last event never enters the flow.
@@ -333,8 +342,8 @@ flowchart TD
 | Method | Path | Handler | Client caller | Notes |
 | --- | --- | --- | --- | --- |
 | `GET` | `/health` | `api/routes/health.py` | none | Liveness probe. |
-| `POST` | `/analyze` | `api/routes/analyze.py` | `analyzeFile` | Multipart file; persists upload and CLIP tags. |
-| `POST` | `/fetch_initial` | `api/routes/search.py` | `fetchInitial` | Scrapes, ranks, returns pool; DB write is async. |
+| `POST` | `/analyze` | `api/routes/analyze.py` | `analyzeFile` | Multipart file; persists upload, vectors and CLIP tags; best-effort native image upload stores a Vinted image id. |
+| `POST` | `/fetch_initial` | `api/routes/search.py` | `fetchInitial` | Seeds from native image search or the deprecated keyword scraper, ranks, returns pool; DB write is async. |
 | `POST` | `/rerank` | `api/routes/search.py` | none | Legacy single-event endpoint. |
 | `POST` | `/rerank_batch` | `api/routes/search.py` | `rerankBatch` | Client feedback path. |
 | `POST` | `/undo_feedback` | `api/routes/search.py` | client undo button | Remove last feedback event + re-rank; no page fetch (cadence-neutral). |
@@ -350,11 +359,12 @@ No auth, sessions, tokens, or ownership checks exist. Upload IDs are sequential 
 
 | Boundary | Used by | Failure behaviour |
 | --- | --- | --- |
-| Vinted catalog HTML | `service/scraper.py` via `curl_cffi` | Non-200 → `502`. |
+| Vinted guest upload + image-search catalog | `service/native_search.py` via `curl_cffi` | Non-200, missing id or zero items → keyword fallback at `/fetch_initial`; `fetch_more` skips the page. |
+| Vinted catalog HTML (deprecated keyword fallback) | `service/scraper.py` via `curl_cffi` | Non-200 → `502`. |
 | Vinted image CDN | `service/rank.py`, `service/clip_vectors.py` via `cloudscraper` | Failed downloads skip the item; a DINO batch error drops up to 16 items; an uncaught CLIP error returns 500. |
 | DINOv2 (`facebook/dinov2-base`) | `service/rank.py` | Lazy-loaded singleton; best-effort warmed in `lifespan` when `RS_WARM_MODELS=1`. |
 | FashionCLIP (`patrickjohncyh/fashion-clip`) | `service/identifier.py`, `service/traits.py` | Lazy-loaded singleton; best-effort warmed in `lifespan` when `RS_WARM_MODELS=1`; builds concept/axis embeddings. |
-| SQLite (`RS_DB_PATH`, default `search_eval.db`) | `model/repository/*`, `service/eval_db.py` | Schema applied by Alembic in `lifespan`; no hand-written DDL in app code. |
+| SQLite (`RS_DB_PATH`, default `search_eval.db`) | `model/repository/*`, `service/eval_db.py` | Schema applied by Alembic in `lifespan` (migration 0003 adds `user_uploads.search_by_image_id`); no hand-written DDL in app code. |
 | Upload disk (`RS_UPLOADS_PATH`, default `service/static/uploads`; dev only via `RS_SAVE_UPLOAD_IMAGES`) | `service/eval_db.py`, `service/repository.py` | Prod never writes/reads files; with the flag on, a missing file breaks legacy-row fallbacks. |
 
 ### Fault map
@@ -380,13 +390,13 @@ cd server && .venv/bin/python -m ruff check . && .venv/bin/python -m pytest test
 cd client && npm test && npm run lint && npm run typecheck && npm run build
 ```
 
-There is **no browser E2E suite**. Closest automated coverage:
+There is **no browser E2E suite**, and no live Vinted calls in pytest. `scripts/verify_native_image_search.py` is an opt-in manual check gated by `RS_ALLOW_LIVE_VINTED=1`; it is never run by CI. Closest automated coverage:
 
 | Flow | Closest automated coverage |
 | --- | --- |
-| 01 | `tests/api_tests/test_smoke.py`, `tests/service_tests/test_identifier.py`; `client/src/components/SearchActionBar.test.tsx`, `client/src/components/KeywordSuggestions.test.tsx`, `client/src/state/commands.test.ts`, `client/src/state/analysis.test.ts` |
-| 02 | `test_smoke.py`, `test_rank.py`, `test_scraper.py`, repository tests; `client/src/state/commands.test.ts`, `client/src/state/search.test.ts` |
-| 03 | `test_smoke.py`, `test_pool.py`, `test_rerank.py`, `test_feedback.py`, `test_feedback_flow.py`; `client/src/state/search.test.ts`, `client/src/state/commands.test.ts` |
+| 01 | `tests/api_tests/test_smoke.py`, `tests/api_tests/test_seeding.py`, `tests/service_tests/test_analysis_flow.py`, `tests/service_tests/test_seed_flow.py`, `tests/service_tests/test_identifier.py`, `tests/service_tests/test_native_search.py`; `client/src/components/SearchActionBar.test.tsx`, `client/src/components/KeywordSuggestions.test.tsx`, `client/src/state/commands.test.ts`, `client/src/state/analysis.test.ts` |
+| 02 | `test_smoke.py`, `test_seeding.py`, `test_seed_flow.py`, `test_rank.py`, `test_scraper.py`, `test_native_search.py`, repository tests; `client/src/state/commands.test.ts`, `client/src/state/search.test.ts` |
+| 03 | `test_smoke.py`, `test_pool.py` (native and keyword pages), `test_rerank.py`, `test_feedback.py`, `test_feedback_flow.py`; `client/src/state/search.test.ts`, `client/src/state/commands.test.ts` |
 | 04 | `test_smoke.py`, `test_traits.py`, `test_rerank.py`, `test_aesthetic_scoring.py`; `client/src/state/search.test.ts`, `client/src/state/commands.test.ts` |
 | 05 | `test_smoke.py`, `test_profile.py`; `client/src/state/commands.test.ts` |
 | 06 | `client/src/state/store.test.ts`, `client/src/state/store.integration.test.tsx`, `client/src/state/persistence.test.ts`, `client/src/state/filters.test.ts`, `client/src/state/ui.test.ts` |
@@ -396,7 +406,7 @@ There is **no browser E2E suite**. Closest automated coverage:
 
 1. Start server on `:8000` and client on `:3000`.
 2. Upload an image → suggestions appear; filters auto-open.
-3. Apply filters → ranked grid + active-filter summary.
+3. Apply filters → ranked grid + active-filter summary. Server log shows `search_by_image_id=...` params for the native seed; if the upload failed it shows `search_text=...` instead (keyword fallback).
 4. Tap More/Less twice → rerank without a page fetch; counter decrements.
 5. Tap a third time → fetch + rerank; counter resets.
 6. Open Tune → debug radar loads; if the profile fails, the sheet still opens with axes unavailable.
@@ -410,6 +420,7 @@ There is **no browser E2E suite**. Closest automated coverage:
     updates to the next-most-recent event (or hides if none). Aesthetic style-chip phrases do
     not show the bar (untoggle the chip instead). Add then undo → no fetch-more.
 11. Stop the backend and retry → toast/sheet error path.
+12. Optional live check (low volume, never in CI): `RS_ALLOW_LIVE_VINTED=1 python3 scripts/verify_native_image_search.py photo.jpg` → confirms guest upload, RSC parse and Vinted scores.
 
 Record which steps actually ran. Do not claim an E2E pass from unit tests alone.
 

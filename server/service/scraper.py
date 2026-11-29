@@ -1,3 +1,10 @@
+"""Deprecated keyword-based Vinted scraper.
+
+Native image search (``service.native_search``) is the primary seed source. This
+module stays intact as the fallback if image uploads stop working, and for
+``RS_SEED_MODE=keyword``. Do not delete it.
+"""
+
 import logging
 import re
 
@@ -10,8 +17,12 @@ from dtos import SearchItem
 logger = logging.getLogger(__name__)
 
 
-def build_query_params(request) -> str:
-    """Translate a fetch_initial request into Vinted catalog query params."""
+def build_query_params(request, include_keyword: bool = True) -> str:
+    """Translate a fetch_initial request into Vinted catalog query params.
+
+    ``include_keyword=False`` omits ``search_text`` for the native image route,
+    which ranks by the uploaded photo instead of a keyword.
+    """
     keyword = request.keyword.replace(" ", "+")
     from service.static.CONSTANTS import COLOUR_MAP, VINTED_CATEGORY_MAP
 
@@ -21,26 +32,31 @@ def build_query_params(request) -> str:
         if c_name in COLOUR_MAP:
             colour_ids.extend(COLOUR_MAP.get(c_name))
 
-    query_params = f"search_text={keyword}"
+    params = []
+    if include_keyword:
+        params.append(f"search_text={keyword}")
     if catalog_id:
-        query_params += f"&catalog[]={catalog_id}"
-    if colour_ids:
-        for c_id in colour_ids:
-            query_params += f"&color_ids[]={c_id}"
+        params.append(f"catalog[]={catalog_id}")
+    for c_id in colour_ids:
+        params.append(f"color_ids[]={c_id}")
     if request.selectedSizes:
         for size_id in request.selectedSizes.split(","):
-            query_params += f"&size_ids[]={size_id}"
+            params.append(f"size_ids[]={size_id}")
     if request.maxPrice:
-        query_params += f"&price_to={request.maxPrice}&currency=GBP"
+        params.extend((f"price_to={request.maxPrice}", "currency=GBP"))
     if request.selectedConditions:
         for cid in request.selectedConditions.split(","):
             if cid:
-                query_params += f"&status_ids[]={cid}"
-    return query_params
+                params.append(f"status_ids[]={cid}")
+    return "&".join(params)
 
 
 def scrape_vinted_pool(query_params: str) -> set[SearchItem]:
-    """Hits the public Vinted catalog endpoint with exact profile constraints."""
+    """Deprecated fallback: scrape keyword-filtered catalog HTML.
+
+    Kept working unchanged for ``RS_SEED_MODE=keyword`` and when native seeding fails.
+    """
+
     url = f"https://www.vinted.co.uk/catalog?&{query_params}"
 
     logger.debug("Target Scraping URL Generated: %s", url)
