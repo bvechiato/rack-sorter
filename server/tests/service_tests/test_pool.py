@@ -12,8 +12,10 @@ def _item(url: str) -> SearchItem:
 @pytest.fixture(autouse=True)
 def clean_cursor():
     pool._page_cursor.clear()
+    pool._first_fetch_skipped.clear()
     yield
     pool._page_cursor.clear()
+    pool._first_fetch_skipped.clear()
 
 
 def _stub_query(monkeypatch, params="search_text=blouse"):
@@ -22,6 +24,38 @@ def _stub_query(monkeypatch, params="search_text=blouse"):
         "get_query_by_upload_id",
         lambda upload_id: QueryDTO(id=7, search_keyword="blouse", query_params=params),
     )
+
+
+def test_first_fetch_is_skipped_only_once_for_native_queries(monkeypatch):
+    _stub_query(monkeypatch, params="search_by_image_id=06_abc")
+
+    assert pool.should_skip_first_fetch(42) is True
+    assert pool.should_skip_first_fetch(42) is False
+
+
+def test_keyword_queries_never_skip_a_fetch(monkeypatch):
+    _stub_query(monkeypatch, params="search_text=blouse")
+
+    assert pool.should_skip_first_fetch(42) is False
+    assert pool.should_skip_first_fetch(42) is False
+
+
+def test_first_fetch_check_is_fail_soft_before_the_query_write(monkeypatch):
+    def _missing(upload_id):
+        raise ValueError("no query yet")
+
+    monkeypatch.setattr(pool, "get_query_by_upload_id", _missing)
+
+    assert pool.should_skip_first_fetch(42) is False
+
+
+def test_new_search_restores_the_first_fetch_skip(monkeypatch):
+    _stub_query(monkeypatch, params="search_by_image_id=06_abc")
+    assert pool.should_skip_first_fetch(42) is True
+
+    pool.reset_page_cursor(42)
+
+    assert pool.should_skip_first_fetch(42) is True
 
 
 def test_fetch_more_merges_only_unseen_items(monkeypatch):

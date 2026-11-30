@@ -13,6 +13,8 @@ from api.models import (
 )
 from model.mapper import to_ItemResponse
 from model.repository.feedback import get_last_feedback_for_upload
+from service.background_clip import backfill_clip_for_upload
+from service.display import display_items
 from service.eval_db import save_query_to_db
 from service.feedback_flow import apply_feedback_and_rerank, undo_feedback_and_rerank
 from service.pool import reset_page_cursor
@@ -31,12 +33,15 @@ async def fetch_initial(bg_tasks: BackgroundTasks, request: FetchInitialRequest)
     bg_tasks.add_task(
         save_query_to_db, request.uploadId, request.keyword.replace(" ", "+"), query_params, processed_items
     )
+    # CLIP vectors are not needed for the first grid: encode them after the response.
+    bg_tasks.add_task(backfill_clip_for_upload, request.uploadId)
     reset_page_cursor(request.uploadId)
-    return FetchInitialResponse(pool=to_ItemResponse(processed_items))
+    visible = display_items(processed_items, query_params, order_by_vinted=True)
+    return FetchInitialResponse(pool=to_ItemResponse(visible))
 
 
 @router.post("/rerank")
-async def rerank_pool(request: RerankRequest):
+async def rerank_pool(request: RerankRequest, bg_tasks: BackgroundTasks):
     logger.info(
         "Received rerank request: TYPE=%s ON=%s %s Upload=%d",
         request.feedback_type,
@@ -55,16 +60,22 @@ async def rerank_pool(request: RerankRequest):
                 )
             ],
             request.fetch_more,
+            schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_upload, request.upload_id),
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}")
 
 
 @router.post("/rerank_batch")
-async def rerank_batch(request: BatchRerankRequest):
+async def rerank_batch(request: BatchRerankRequest, bg_tasks: BackgroundTasks):
     logger.info("Received batch rerank: %d event(s) for upload %d", len(request.feedback), request.upload_id)
     try:
-        return apply_feedback_and_rerank(request.upload_id, request.feedback, request.fetch_more)
+        return apply_feedback_and_rerank(
+            request.upload_id,
+            request.feedback,
+            request.fetch_more,
+            schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_upload, request.upload_id),
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}")
 

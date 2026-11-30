@@ -21,3 +21,4 @@ def test_timed_logs_elapsed_even_on_error(caplog):
             with timed(logger, "broken"):
                 raise ValueError("boom")
     assert "broken elapsed=" in caplog.text
+

@@ -94,27 +94,78 @@ def _download_images(scraped_items):
 def _run_dino(downloaded, anchor_array):
     """Batched DINO inference: sets similarity_score and embedding on each item.
 
-    Returns the list of items that were successfully scored.
+    Each stage is wrapped in the shared ``timed`` helper, so its elapsed time covers
+    all batches. A bad batch is dropped at whichever stage fails, as before.
     """
-    proc = get_dino_processor()
-    mdl = get_dino_model()
-    successful = []
-    for start in range(0, len(downloaded), BATCH_SIZE):
-        batch = downloaded[start : start + BATCH_SIZE]
+    batches = [downloaded[start : start + BATCH_SIZE] for start in range(0, len(downloaded), BATCH_SIZE)]
+
+    def _drop_batch_error(e: Exception) -> None:
+        logger.warning("DINO batch failed: %s", e)
+
+    with timed(logger, "rank dino init"):
+        proc = get_dino_processor()
+        mdl = get_dino_model()
+
+    def _decode(batch):
         try:
-            images = [Image.open(io.BytesIO(blob)).convert("L").convert("RGB") for (_, blob) in batch]
-            inputs = proc(images=images, return_tensors="pt")
+            return [Image.open(io.BytesIO(blob)).convert("L").convert("RGB") for (_, blob) in batch]
+        except Exception as e:
+            _drop_batch_error(e)
+            return None
+
+    with timed(logger, "rank dino decode", items=len(downloaded)):
+        decoded = [(batch, images) for batch in batches if (images := _decode(batch)) is not None]
+
+    def _tensorise(images):
+        try:
+            return proc(images=images, return_tensors="pt")
+        except Exception as e:
+            _drop_batch_error(e)
+            return None
+
+    with timed(logger, "rank dino tensorise", batches=len(decoded)):
+        prepared = [(batch, inputs) for batch, images in decoded if (inputs := _tensorise(images)) is not None]
+
+    def _forward(inputs):
+        try:
             with torch.inference_mode():
-                outputs = mdl(**inputs)
-                features = outputs.pooler_output
-                features = features / features.norm(dim=-1, keepdim=True)
+                return mdl(**inputs).pooler_output
+        except Exception as e:
+            _drop_batch_error(e)
+            return None
+
+    with timed(logger, "rank dino forward", batches=len(prepared)):
+        features = [(batch, feats) for batch, inputs in prepared if (feats := _forward(inputs)) is not None]
+
+    def _normalise(feats):
+        try:
+            return feats / feats.norm(dim=-1, keepdim=True)
+        except Exception as e:
+            _drop_batch_error(e)
+            return None
+
+    with timed(logger, "rank dino normalise", batches=len(features)):
+        normalised = [
+            (batch, features_) for batch, feats in features if (features_ := _normalise(feats)) is not None
+        ]
+
+    def _score(batch, feats):
+        try:
+            scored = []
             for i, (item, _blob) in enumerate(batch):
-                feat = features[i]
+                feat = feats[i]
                 item.similarity_score = float(cosine_similarity(anchor_array, feat.reshape(1, -1))[0][0])
                 item.embedding = feat.squeeze().numpy().tolist()
-                successful.append(item)
+                scored.append(item)
+            return scored
         except Exception as e:
-            logger.warning("DINO batch failed: %s", e)
+            _drop_batch_error(e)
+            return []
+
+    with timed(logger, "rank dino score", items=len(downloaded)):
+        successful = []
+        for batch, feats in normalised:
+            successful.extend(_score(batch, feats))
     return successful
 
 
@@ -137,7 +188,8 @@ def _run_clip(successful, downloaded):
 
 
 def process_and_rank_pool(scraped_items: set[SearchItem], upload_id: int) -> list[SearchItem]:
-    anchor_array = _anchor_array(upload_id)
+    with timed(logger, "rank anchor", upload_id=upload_id):
+        anchor_array = _anchor_array(upload_id)
 
     with timed(logger, "rank image_downloads", items=len(scraped_items)):
         downloaded = _download_images(scraped_items)
@@ -146,9 +198,9 @@ def process_and_rank_pool(scraped_items: set[SearchItem], upload_id: int) -> lis
 
     with timed(logger, "rank dino", items=len(downloaded)):
         ranked_pool = _run_dino(downloaded, anchor_array)
-    with timed(logger, "rank clip", items=len(ranked_pool)):
-        _run_clip(ranked_pool, downloaded)
 
+    # FashionCLIP runs off the request path (see service.background_clip); the initial
+    # display and visual reranking only need DINO cosine.
     ranked_pool.sort(key=lambda x: x.similarity_score, reverse=True)
     return ranked_pool
 
