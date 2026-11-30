@@ -38,17 +38,54 @@ def test_fetch_initial_delegates_to_seed_flow(monkeypatch):
 
     monkeypatch.setattr(search, "build_ranked_pool", fake_build)
     monkeypatch.setattr(search, "reset_page_cursor", lambda uid: seen.update(cursor=uid))
-    bg = SimpleNamespace(add_task=lambda fn, *args: seen.update(bg=(fn, args)))
+    tasks = []
+    bg = SimpleNamespace(add_task=lambda fn, *args: tasks.append((fn, args)))
 
     response = asyncio.run(search.fetch_initial(bg, _request()))
 
     assert seen["request"] == _request()
     assert seen["cursor"] == 7
     assert [pool_item.title for pool_item in response.pool] == ["Blue dress"]
-    saved = seen["bg"]
+    saved = tasks[0]
     assert saved[0] is search.save_query_to_db
     assert saved[1][0] == 7
     assert saved[1][2] == "search_by_image_id=06_abc"
+    assert tasks[1][0] is search.backfill_clip_for_upload
+    assert tasks[1][1] == (7,)
+
+
+def test_fetch_initial_caps_native_response_but_saves_the_full_pool(monkeypatch):
+    items = [
+        SearchItem(
+            title=f"item {n}",
+            url=f"u{n}",
+            similarity_score=float(n),
+            data={"vinted_search_score": float(30 - n)},
+        )
+        for n in range(30)
+    ]
+    tasks = []
+    monkeypatch.setattr(search, "build_ranked_pool", lambda request: (items, "search_by_image_id=06_abc"))
+    monkeypatch.setattr(search, "reset_page_cursor", lambda upload_id: None)
+    bg = SimpleNamespace(add_task=lambda fn, *args: tasks.append((fn, args)))
+
+    response = asyncio.run(search.fetch_initial(bg, _request()))
+
+    assert len(response.pool) == 24
+    assert response.pool[0].url == "u0"
+    assert response.pool[-1].url == "u23"
+    assert tasks[0][1][3] is items  # persistence still receives all 30 items
+
+
+def test_fetch_initial_keeps_the_full_pool_on_keyword_fallback(monkeypatch):
+    items = [SearchItem(title=f"item {n}", url=f"u{n}", similarity_score=float(n)) for n in range(20)]
+    monkeypatch.setattr(search, "build_ranked_pool", lambda request: (items, "search_text=blue+dress"))
+    monkeypatch.setattr(search, "reset_page_cursor", lambda upload_id: None)
+    bg = SimpleNamespace(add_task=lambda fn, *args: None)
+
+    response = asyncio.run(search.fetch_initial(bg, _request()))
+
+    assert len(response.pool) == 20
 
 
 async def _read_image():

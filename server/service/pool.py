@@ -12,6 +12,7 @@ from typing import Dict
 
 from model.repository.query import get_query_by_upload_id
 from model.repository.search_items import get_item_urls_for_query, insert_search_items
+from service.display import is_native_query
 from service.native_search import fetch_image_search_page
 from service.rank import process_and_rank_pool
 from service.scraper import scrape_vinted_pool
@@ -28,6 +29,10 @@ _page_cursor: Dict[int, int] = {}
 _locks: Dict[int, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
+# The first third-tap fetch of a native search reuses the stored page instead of
+# paying for a new one. Later taps keep the original cadence.
+_first_fetch_skipped: set[int] = set()
+
 
 def _lock_for(upload_id: int) -> threading.Lock:
     with _locks_guard:
@@ -37,6 +42,29 @@ def _lock_for(upload_id: int) -> threading.Lock:
 def reset_page_cursor(upload_id: int) -> None:
     """Restart paging at page 2 for a fresh search on the same upload."""
     _page_cursor.pop(upload_id, None)
+    with _locks_guard:
+        _first_fetch_skipped.discard(upload_id)
+
+
+def should_skip_first_fetch(upload_id: int) -> bool:
+    """Consume the one free rerank for a native upload; keyword searches never skip.
+
+    The client still resets its cadence counter for that tap, so the next third tap
+    fetches page 2 as usual.
+    """
+    try:
+        query = get_query_by_upload_id(upload_id)
+    except ValueError:
+        # A feedback event can arrive before the async query write lands (F2).
+        return False
+    if not is_native_query(query.query_params):
+        return False
+    with _locks_guard:
+        if upload_id in _first_fetch_skipped:
+            return False
+        _first_fetch_skipped.add(upload_id)
+    logger.info("First feedback rerank for upload %d reuses the stored pool", upload_id)
+    return True
 
 
 def fetch_more_for_upload(upload_id: int) -> int:

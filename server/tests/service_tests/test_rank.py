@@ -1,4 +1,6 @@
+import logging
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import torch
 
@@ -39,8 +41,8 @@ def test_pool_ranking_accepts_a_stored_list_anchor(monkeypatch):
     monkeypatch.setattr(rank, "Image", SimpleNamespace(open=lambda *a, **k: _FakeImage()))
     monkeypatch.setattr(rank, "get_dino_processor", lambda: _FakeDinoProcessor())
     monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeDinoModel())
-    monkeypatch.setattr(rank, "get_clip_processor", lambda: _FakeClipProcessor())
-    monkeypatch.setattr(rank, "get_clip_model", lambda: _FakeClipModel())
+    clip_model = MagicMock(side_effect=AssertionError("CLIP must stay off the request path"))
+    monkeypatch.setattr(rank, "get_clip_model", clip_model)
 
     item = SearchItem(title="long sleeve top", url="a", image_url="a.jpg")
     result = rank.process_and_rank_pool({item}, upload_id=7)
@@ -48,7 +50,45 @@ def test_pool_ranking_accepts_a_stored_list_anchor(monkeypatch):
     assert len(result) == 1
     assert result[0].similarity_score == 1.0
     assert result[0].embedding == [1.0, 0.0]
-    assert result[0].clip_embedding == [0.0, 1.0]
+    assert result[0].clip_embedding is None
+    clip_model.assert_not_called()
+
+
+def test_dino_phase_timings_use_timed(monkeypatch, caplog):
+    monkeypatch.setattr(rank, "get_embedding_by_upload_id", lambda upload_id: [1.0, 0.0])
+    monkeypatch.setattr(rank, "fetch_image_bytes_from_item", lambda item: b"image")
+    monkeypatch.setattr(rank, "Image", SimpleNamespace(open=lambda *a, **k: _FakeImage()))
+    monkeypatch.setattr(rank, "get_dino_processor", lambda: _FakeDinoProcessor())
+    monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeDinoModel())
+    monkeypatch.setattr(rank, "get_clip_processor", lambda: _FakeClipProcessor())
+    monkeypatch.setattr(rank, "get_clip_model", lambda: _FakeClipModel())
+
+    item = SearchItem(title="long sleeve top", url="a", image_url="a.jpg")
+    with caplog.at_level(logging.INFO, logger="service.rank"):
+        rank.process_and_rank_pool({item}, upload_id=7)
+
+    assert "rank anchor elapsed=" in caplog.text
+    for phase in ("init", "decode", "tensorise", "forward", "normalise", "score"):
+        assert f"rank dino {phase} elapsed=" in caplog.text
+    assert "items=1" in caplog.text
+
+
+def test_dino_drops_a_failed_batch_and_still_logs_timings(monkeypatch, caplog):
+    class _BrokenProcessor:
+        def __call__(self, **inputs):
+            raise RuntimeError("bad tensorise")
+
+    monkeypatch.setattr(rank, "get_dino_processor", lambda: _BrokenProcessor())
+    monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeDinoModel())
+    monkeypatch.setattr(rank, "Image", SimpleNamespace(open=lambda *a, **k: _FakeImage()))
+    item = SearchItem(title="long sleeve top", url="a", image_url="a.jpg")
+
+    with caplog.at_level(logging.INFO, logger="service.rank"):
+        result = rank._run_dino([(item, b"image")], [[1.0, 0.0]])
+
+    assert result == []
+    assert "DINO batch failed" in caplog.text
+    assert "rank dino forward elapsed=" in caplog.text
 
 
 def test_parallel_downloads_keep_order_and_skip_failures(monkeypatch):
