@@ -2,6 +2,7 @@ import logging
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
 import torch
 
 from dtos import SearchItem
@@ -45,12 +46,46 @@ def test_pool_ranking_accepts_a_stored_list_anchor(monkeypatch):
     monkeypatch.setattr(rank, "get_clip_model", clip_model)
 
     item = SearchItem(title="long sleeve top", url="a", image_url="a.jpg")
-    result = rank.process_and_rank_pool({item}, upload_id=7)
+    result = rank.process_and_rank_pool([item], upload_id=7)
 
     assert len(result) == 1
     assert result[0].similarity_score == 1.0
     assert result[0].embedding == [1.0, 0.0]
     assert result[0].clip_embedding is None
+    clip_model.assert_not_called()
+
+
+def test_keyword_mode_keeps_neutral_scores_without_an_upload_anchor(monkeypatch, caplog):
+    class _FakeDinoModel768:
+        def __call__(self, **inputs):
+            n = len(inputs["images"])
+            return SimpleNamespace(
+                pooler_output=torch.tensor([[1.0] + [0.0] * 767] * n, dtype=torch.float32)
+            )
+
+    monkeypatch.setattr(
+        rank,
+        "get_embedding_by_upload_id",
+        lambda upload_id: pytest.fail("keyword mode must not look up an upload vector"),
+    )
+    monkeypatch.setattr(rank, "fetch_image_bytes_from_item", lambda item: b"image")
+    monkeypatch.setattr(rank, "Image", SimpleNamespace(open=lambda *a, **k: _FakeImage()))
+    monkeypatch.setattr(rank, "get_dino_processor", lambda: _FakeDinoProcessor())
+    monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeDinoModel768())
+    clip_model = MagicMock(side_effect=AssertionError("CLIP must stay off the request path"))
+    monkeypatch.setattr(rank, "get_clip_model", clip_model)
+
+    items = [
+        SearchItem(title="a", url="a", image_url="a.jpg"),
+        SearchItem(title="b", url="b", image_url="b.jpg"),
+    ]
+    with caplog.at_level(logging.INFO, logger="service.rank"):
+        result = rank.process_and_rank_pool(items, upload_id=None, keyword_mode=True)
+
+    assert [item.url for item in result] == ["a", "b"]
+    assert {item.similarity_score for item in result} == {1.0}
+    assert all(item.embedding == [1.0] + [0.0] * 767 for item in result)
+    assert "rank anchor" not in caplog.text
     clip_model.assert_not_called()
 
 

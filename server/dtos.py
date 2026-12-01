@@ -70,10 +70,12 @@ class QueryDTO:
     id: int
     search_keyword: str
     query_params: Optional[str] = None
+    upload_id: Optional[int] = None
 
     @staticmethod
     def from_row(row: Tuple) -> "QueryDTO":
-        return QueryDTO(id=row[0], search_keyword=row[1], query_params=row[2])
+        upload_id = row[3] if len(row) > 3 else None
+        return QueryDTO(id=row[0], search_keyword=row[1], query_params=row[2], upload_id=upload_id)
 
 
 @dataclass

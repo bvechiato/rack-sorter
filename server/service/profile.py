@@ -5,14 +5,18 @@ expressed in *raw* axis projections plus the pool mean/spread so the client can 
 the same standardised scale the scorer uses (`z = (s - mean) / std`).
 """
 
+import logging
 from typing import Dict, Optional
 
 import numpy as np
 
 from service import traits
-from service.clip_vectors import ensure_clip_embeddings
-from service.repository import get_results_by_upload_id
-from service.rerank import _assert_same_space, _unit, get_anchor_clip_embedding
+from service.anchors import trait_anchor
+from service.clip_vectors import CLIP_DIM, ensure_clip_embeddings
+from service.repository import get_results_by_query_id
+from service.rerank import _assert_same_space, _unit
+
+logger = logging.getLogger(__name__)
 
 # Size of the "current results" polygon: the mean trait profile of the visible top.
 TOP_N = 10
@@ -20,15 +24,20 @@ TOP_N = 10
 
 # Profile is feedback-independent now (the top-N polygon is gone), so there is no need
 # to replay the fold. We only ensure CLIP vectors exist for legacy rows.
-def build_trait_profile(upload_id: int, item_url: Optional[str] = None) -> dict:
+def build_trait_profile(query_id: int, item_url: Optional[str] = None, upload_id: Optional[int] = None) -> dict:
     axes = traits.get_trait_axes()
-    anchor = get_anchor_clip_embedding(upload_id)
-    if anchor is None:
-        raise ValueError(f"anchor CLIP embedding unavailable for upload {upload_id}")
-    anchor_unit = _unit(anchor)
 
-    items = get_results_by_upload_id(upload_id)
-    ensure_clip_embeddings(items, upload_id)
+    items = get_results_by_query_id(query_id)
+    ensure_clip_embeddings(items, query_id)
+    try:
+        anchor_unit = _unit(trait_anchor(upload_id, items))
+    except ValueError as e:
+        # The debug view still has useful pool statistics; a neutral anchor keeps the
+        # radar available when the photo vector is missing or the pool mean cancels.
+        logger.warning("Trait profile anchor unavailable (%s); using a neutral origin", e)
+        anchor_unit = None
+    if anchor_unit is None:
+        anchor_unit = np.zeros(CLIP_DIM)
 
     vectors: Dict[str, np.ndarray] = {}
     for item in items:

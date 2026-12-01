@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { SearchMode } from '../state/mode';
 import SearchActionBar from './SearchActionBar';
 
 // Uploads are single-flight: the picker must be unreachable while analysis runs, or two
@@ -8,11 +9,11 @@ import SearchActionBar from './SearchActionBar';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('SearchActionBar upload gating', () => {
+describe('SearchActionBar', () => {
   let container: HTMLDivElement | undefined;
   let root: Root | undefined;
 
-  const render = (analyzing: boolean): HTMLInputElement => {
+  const render = (analyzing: boolean, mode: SearchMode = 'image') => {
     if (!root) {
       container = document.createElement('div');
       document.body.appendChild(container);
@@ -22,14 +23,20 @@ describe('SearchActionBar upload gating', () => {
     act(() => {
       activeRoot.render(
         <SearchActionBar
-          confirmedKeyword=""
+          mode={mode}
+          confirmedKeyword="striped"
           setConfirmedKeyword={() => {}}
           onImageUpload={() => {}}
           analyzing={analyzing}
         />,
       );
     });
-    return container.querySelector('input[type="file"]') as HTMLInputElement;
+    return {
+      file: container.querySelector('input[type="file"]') as HTMLInputElement | null,
+      keyword: container.querySelector('input[type="text"]') as HTMLInputElement | null,
+      uploadTile: container.querySelector('.upload-zone-btn'),
+      label: container.querySelector('label')?.textContent ?? '',
+    };
   };
 
   afterEach(() => {
@@ -43,17 +50,28 @@ describe('SearchActionBar upload gating', () => {
   });
 
   it('leaves the file input enabled when idle', () => {
-    expect(render(false).disabled).toBe(false);
+    expect(render(false).file?.disabled).toBe(false);
   });
 
   it('disables the file input only while analysis is in progress', () => {
-    const input = render(false);
-    expect(input.disabled).toBe(false);
+    expect(render(false).file?.disabled).toBe(false);
+    expect(render(true).file?.disabled).toBe(true);
+    expect(render(false).file?.disabled).toBe(false);
+  });
 
-    render(true);
-    expect(input.disabled).toBe(true);
+  it('renders the upload tile, the file input and the image label in image mode', () => {
+    const { file, keyword, uploadTile, label } = render(false, 'image');
+    expect(uploadTile).not.toBeNull();
+    expect(file).not.toBeNull();
+    expect(keyword?.value).toBe('striped');
+    expect(label).toContain('Reference image & keyword');
+  });
 
-    render(false);
-    expect(input.disabled).toBe(false);
+  it('hides the upload tile and file input but keeps the keyword input in keyword mode', () => {
+    const { file, keyword, uploadTile, label } = render(false, 'keyword');
+    expect(uploadTile).toBeNull();
+    expect(file).toBeNull();
+    expect(keyword?.value).toBe('striped');
+    expect(label).toBe('Lookup keyword');
   });
 });

@@ -54,17 +54,17 @@ def get_anchor_clip_embedding(upload_id: int):
     return vector
 
 
-def ensure_clip_embeddings(items, upload_id: int):
+def ensure_clip_embeddings(items, query_id: int):
     """Lazily encode `clip_embedding` for candidates that predate the column.
 
-    Returns `(encoded, failed)`. Guarded by a per-upload lock.
+    Returns `(encoded, failed)`. Guarded by a per-query lock.
     """
     if all(getattr(item, "clip_embedding", None) is not None for item in items):
         return 0, 0
 
     encoded = 0
     failed = 0
-    with _lock_for(upload_id):
+    with _lock_for(query_id):
         for item in items:
             if getattr(item, "clip_embedding", None) is not None:
                 continue
@@ -80,7 +80,7 @@ def ensure_clip_embeddings(items, upload_id: int):
                 logger.warning("CLIP backfill failed for %s: %s", item.url, e)
 
     if encoded or failed:
-        logger.info("Lazy CLIP backfill for upload %d: %d encoded, %d failed", upload_id, encoded, failed)
+        logger.info("Lazy CLIP backfill for query %d: %d encoded, %d failed", query_id, encoded, failed)
     return encoded, failed
 
 

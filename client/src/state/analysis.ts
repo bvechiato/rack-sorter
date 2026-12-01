@@ -1,4 +1,7 @@
+import type { SearchMode } from './mode';
+
 export interface AnalysisState {
+  mode: SearchMode;
   confirmedKeyword: string;
   suggestedKeywords: string[];
   showSuggestions: boolean;
@@ -18,6 +21,7 @@ export interface AnalysisPayload {
 }
 
 export const initialAnalysisState: AnalysisState = {
+  mode: 'image',
   confirmedKeyword: '',
   suggestedKeywords: [],
   showSuggestions: false,
@@ -28,6 +32,8 @@ export const initialAnalysisState: AnalysisState = {
 };
 
 export type AnalysisAction =
+  | { type: 'MODE_CHANGED'; value: SearchMode }
+  | { type: 'HYDRATE_MODE'; mode: SearchMode; keyword: string }
   | { type: 'KEYWORD_CHANGED'; value: string }
   | { type: 'KEYWORD_SELECTED'; value: string }
   | { type: 'UPLOAD_START' }
@@ -36,6 +42,15 @@ export type AnalysisAction =
 
 export function analysisReducer(state: AnalysisState, action: AnalysisAction): AnalysisState {
   switch (action.type) {
+    case 'MODE_CHANGED':
+      // The upload belongs to the image flow. Switching tabs never discards it; the
+      // keyword flow carries its own session and cannot consume it.
+      if (action.value === state.mode) return state;
+      return { ...state, mode: action.value };
+
+    case 'HYDRATE_MODE':
+      return { ...state, mode: action.mode, confirmedKeyword: action.keyword };
+
     case 'KEYWORD_CHANGED':
     case 'KEYWORD_SELECTED':
       return { ...state, confirmedKeyword: action.value };

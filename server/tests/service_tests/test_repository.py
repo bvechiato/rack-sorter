@@ -34,6 +34,13 @@ def test_get_results_by_upload_id_returns_items(monkeypatch):
     assert res == items
 
 
+def test_get_results_by_query_id_returns_items(monkeypatch):
+    items = [SimpleNamespace(title="t1", url="u1")]
+    monkeypatch.setattr(repo, "get_items_by_query_id", lambda query_id: items)
+
+    assert repo.get_results_by_query_id(7) == items
+
+
 def test_get_upload_bytes_by_id_throws_if_file_missing(tmp_path, monkeypatch):
     # given
     uploads_dir = tmp_path / "uploads"

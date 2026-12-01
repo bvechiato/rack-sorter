@@ -45,4 +45,46 @@ describe('analysisReducer', () => {
     const selected = analysisReducer(typed, { type: 'KEYWORD_SELECTED', value: 'boho' });
     expect(selected.confirmedKeyword).toBe('boho');
   });
+
+  it('defaults to image mode and preserves upload, keyword and suggestions on a mode change', () => {
+    const typed = analysisReducer(initialAnalysisState, {
+      type: 'KEYWORD_CHANGED',
+      value: 'striped',
+    });
+    const uploaded = analysisReducer(typed, {
+      type: 'UPLOAD_SUCCESS',
+      uploadId: 3,
+      analysis: {
+        archetype: 'striped',
+        classified_tags: ['striped', 'boho'],
+        colour_archetype: 'Blue',
+        category_archetype: 'Tops',
+      },
+    });
+    const switched = analysisReducer(uploaded, { type: 'MODE_CHANGED', value: 'keyword' });
+
+    expect(initialAnalysisState.mode).toBe('image');
+    expect(switched).toMatchObject({
+      mode: 'keyword',
+      confirmedKeyword: 'striped',
+      uploadId: 3,
+      suggestedKeywords: ['striped', 'boho'],
+      suggestedColours: ['Blue'],
+      suggestedCategory: 'Tops',
+      showSuggestions: true,
+      loading: false,
+    });
+
+    const again = analysisReducer(switched, { type: 'MODE_CHANGED', value: 'keyword' });
+    expect(again).toBe(switched);
+  });
+
+  it('hydrates the persisted mode together with the keyword', () => {
+    const hydrated = analysisReducer(initialAnalysisState, {
+      type: 'HYDRATE_MODE',
+      mode: 'keyword',
+      keyword: 'boho',
+    });
+    expect(hydrated).toEqual({ ...initialAnalysisState, mode: 'keyword', confirmedKeyword: 'boho' });
+  });
 });

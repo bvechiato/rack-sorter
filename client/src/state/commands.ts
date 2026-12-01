@@ -2,6 +2,7 @@ import {
   analyzeFile,
   fetchInitial,
   fetchLastFeedback as apiFetchLastFeedback,
+  searchKeyword,
   fetchTraitProfile,
   rerankBatch,
   undoFeedback,
@@ -22,6 +23,18 @@ export type Command = (context: CommandContext) => Promise<void>;
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
+interface SessionRef {
+  queryId: number;
+  uploadId: number | null;
+}
+
+function requireSession(state: AppState): SessionRef {
+  if (!state.search.queryId) throw new Error('Run a search before giving feedback.');
+  // The upload comes from the active search session, never from the shared analysis
+  // slice: an upload that finishes while keyword mode is active stays image-only.
+  return { queryId: state.search.queryId, uploadId: state.search.uploadId };
+}
+
 export function analyzeImage(file: File | null): Command {
   return async ({ dispatch }) => {
     if (!file) return;
@@ -33,9 +46,6 @@ export function analyzeImage(file: File | null): Command {
     try {
       const data = await analyzeFile(file);
       dispatch({ type: 'UPLOAD_SUCCESS', uploadId: data.upload_id, analysis: data.analysis });
-      // The undo preview is server-truthful, so a new session fetches its last event
-      // right here instead of making the view watch `uploadId` for changes.
-      await fetchLastFeedback(data.upload_id)({ dispatch });
     } catch (err) {
       dispatch({ type: 'UPLOAD_FAILURE' });
       throw err instanceof Error ? err : new Error('Image analysis failed');
@@ -43,15 +53,15 @@ export function analyzeImage(file: File | null): Command {
   };
 }
 
-/** This effect only emits events; it never needs to read state. */
-export function fetchLastFeedback(uploadId: number): (context: Pick<CommandContext, 'dispatch'>) => Promise<void> {
+/** Undo preview is fetched after a search creates a query, for either mode. */
+export function fetchLastFeedback(ref: SessionRef): (context: Pick<CommandContext, 'dispatch'>) => Promise<void> {
   return async ({ dispatch }) => {
     try {
-      const event = await apiFetchLastFeedback(uploadId);
-      dispatch({ type: 'LAST_FEEDBACK_RECEIVED', event: event ?? null });
+      const event = await apiFetchLastFeedback(ref.queryId);
+      dispatch({ type: 'LAST_FEEDBACK_RECEIVED', event: event ?? null, queryId: ref.queryId });
     } catch {
       // No feedback to undo: hide the undo button.
-      dispatch({ type: 'LAST_FEEDBACK_RECEIVED', event: null });
+      dispatch({ type: 'LAST_FEEDBACK_RECEIVED', event: null, queryId: ref.queryId });
     }
   };
 }
@@ -63,7 +73,9 @@ export function search(): Command {
     const filters = state.filters;
 
     if (!keyword.trim()) throw new Error('Please provide or parse a lookup keyword first.');
-    if (!uploadId) throw new Error('Upload an image before searching.');
+    if (state.analysis.mode === 'image' && !uploadId) {
+      throw new Error('Upload an image before searching in image mode.');
+    }
     const price = Number(filters.maxPrice);
     if (filters.maxPrice !== '' && (!Number.isFinite(price) || price < 0)) {
       throw new Error('Enter a valid non-negative price cap.');
@@ -71,8 +83,7 @@ export function search(): Command {
 
     dispatch({ type: 'SCRAPE_START' });
     try {
-      const requestData = {
-        uploadId: Number(uploadId),
+      const common = {
         keyword,
         selectedSizes: filters.selectedSizes.join(','),
         selectedCategory: filters.selectedCategory,
@@ -80,9 +91,17 @@ export function search(): Command {
         maxPrice: String(filters.maxPrice),
         selectedConditions: filters.selectedConditions.join(','),
       };
-      const poolData = await fetchInitial(requestData);
-      console.log(`[INFO] Sending scrape request with filters: ${JSON.stringify(requestData)}`);
-      dispatch({ type: 'SCRAPE_SUCCESS', pool: poolData.pool || [], uploadId });
+      const poolData = state.analysis.mode === 'keyword'
+        ? await searchKeyword(common)
+        : await fetchInitial({ ...common, uploadId: uploadId as number });
+      console.log(`[INFO] Sending scrape request with filters: ${JSON.stringify(common)}`);
+      dispatch({
+        type: 'SCRAPE_SUCCESS',
+        pool: poolData.pool || [],
+        queryId: poolData.query_id,
+        uploadId: state.analysis.mode === 'keyword' ? null : uploadId,
+      });
+      await fetchLastFeedback({ queryId: poolData.query_id, uploadId })({ dispatch });
     } catch (err) {
       dispatch({ type: 'REQUEST_FAILED' });
       throw err instanceof Error ? err : new Error('Failed fetching items with the chosen keyword.');
@@ -93,8 +112,7 @@ export function search(): Command {
 /** MORE/LESS on a card, optionally naming a physical trait. */
 export function rerank(itemUrl: string, feedbackType: Direction, concept?: Trait): Command {
   return async ({ state, dispatch }) => {
-    const uploadId = state.analysis.uploadId;
-    if (!uploadId) throw new Error('Missing upload id');
+    const ref = requireSession(state);
 
     const eventsCount = 1;
     const willFetch = shouldFetchMore(state.search.feedbacksSinceFetch, eventsCount);
@@ -102,7 +120,8 @@ export function rerank(itemUrl: string, feedbackType: Direction, concept?: Trait
 
     try {
       const rankedData = await rerankBatch({
-        upload_id: uploadId,
+        query_id: ref.queryId,
+        upload_id: ref.uploadId ?? undefined,
         feedback: [{ item_url: itemUrl, feedback_type: feedbackType, concept: concept ?? null }],
         fetch_more: willFetch,
       });
@@ -112,7 +131,7 @@ export function rerank(itemUrl: string, feedbackType: Direction, concept?: Trait
       } else {
         dispatch({ type: 'VISUAL_FEEDBACK_SUCCESS', ...common });
       }
-      await fetchLastFeedback(uploadId)({ dispatch });
+      await fetchLastFeedback(ref)({ dispatch });
     } catch (err) {
       dispatch({ type: 'REQUEST_FAILED' });
       throw err instanceof Error ? err : new Error('Vector calculation error');
@@ -123,8 +142,7 @@ export function rerank(itemUrl: string, feedbackType: Direction, concept?: Trait
 /** The Tune sheet sends all queued physical picks together on Done. */
 export function applyTraitPicks(itemUrl: string, picks: TraitPicks): Command {
   return async ({ state, dispatch }) => {
-    const uploadId = state.analysis.uploadId;
-    if (!uploadId) throw new Error('Missing upload id');
+    const ref = requireSession(state);
 
     const feedback = (Object.entries(picks) as [Trait, Direction][]).map(
       ([concept, feedback_type]) => ({ item_url: itemUrl, feedback_type, concept }),
@@ -136,7 +154,8 @@ export function applyTraitPicks(itemUrl: string, picks: TraitPicks): Command {
     dispatch({ type: 'RERANK_START', fetchMore: willFetch });
     try {
       const rankedData = await rerankBatch({
-        upload_id: uploadId,
+        query_id: ref.queryId,
+        upload_id: ref.uploadId ?? undefined,
         feedback,
         fetch_more: willFetch,
       });
@@ -148,7 +167,7 @@ export function applyTraitPicks(itemUrl: string, picks: TraitPicks): Command {
         itemUrl,
         picks,
       });
-      await fetchLastFeedback(uploadId)({ dispatch });
+      await fetchLastFeedback(ref)({ dispatch });
       await loadTraitProfile(itemUrl)({ state, dispatch });
     } catch (err) {
       dispatch({ type: 'REQUEST_FAILED' });
@@ -164,8 +183,7 @@ export function applyTraitPicks(itemUrl: string, picks: TraitPicks): Command {
  */
 export function toggleAesthetic(phrase: string): Command {
   return async ({ state, dispatch }) => {
-    const uploadId = state.analysis.uploadId;
-    if (!uploadId) throw new Error('Missing upload id');
+    const ref = requireSession(state);
 
     const normalized = phrase.trim();
     if (!normalized) return;
@@ -178,7 +196,8 @@ export function toggleAesthetic(phrase: string): Command {
 
     try {
       const rankedData = await rerankBatch({
-        upload_id: uploadId,
+        query_id: ref.queryId,
+        upload_id: ref.uploadId ?? undefined,
         feedback: [
           {
             item_url: GLOBAL_FEEDBACK_ITEM_URL,
@@ -196,7 +215,7 @@ export function toggleAesthetic(phrase: string): Command {
         phrase: normalized,
         active,
       });
-      await fetchLastFeedback(uploadId)({ dispatch });
+      await fetchLastFeedback(ref)({ dispatch });
     } catch (err) {
       dispatch({ type: 'REQUEST_FAILED' });
       throw err instanceof Error ? err : new Error('Vector calculation error');
@@ -206,15 +225,19 @@ export function toggleAesthetic(phrase: string): Command {
 
 export function confirmUndo(): Command {
   return async ({ state, dispatch }) => {
-    const uploadId = state.analysis.uploadId;
-    dispatch({ type: 'UNDO_START' });
+    const ref = requireSession(state);
+    dispatch({ type: 'UNDO_START', queryId: ref.queryId });
     try {
-      const rankedData = await undoFeedback({ upload_id: uploadId, fetch_more: false });
-      dispatch({ type: 'UNDO_SUCCESS', pool: rankedData.pool || [] });
-      await fetchLastFeedback(uploadId)({ dispatch });
+      const rankedData = await undoFeedback({
+        query_id: ref.queryId,
+        upload_id: ref.uploadId ?? undefined,
+        fetch_more: false,
+      });
+      dispatch({ type: 'UNDO_SUCCESS', pool: rankedData.pool || [], queryId: ref.queryId });
+      await fetchLastFeedback(ref)({ dispatch });
     } catch (err: any) {
       // Reopen the confirmation so the user can retry or cancel.
-      dispatch({ type: 'UNDO_ERROR' });
+      dispatch({ type: 'UNDO_ERROR', queryId: ref.queryId });
       throw new Error(err?.message || 'Undo failed');
     }
   };
@@ -230,16 +253,15 @@ export function openTraitSheet(itemUrl: string): Command {
 
 export function loadTraitProfile(itemUrl?: string): Command {
   return async ({ state, dispatch }) => {
-    const uploadId = state.analysis.uploadId;
-    if (!uploadId) return;
+    const ref = requireSession(state);
     dispatch({ type: 'PROFILE_LOAD_START' });
     try {
-      const profile = await fetchTraitProfile(Number(uploadId), itemUrl);
-      dispatch({ type: 'PROFILE_LOAD_SUCCESS', profile });
+      const profile = await fetchTraitProfile(ref.queryId, ref.uploadId, itemUrl);
+      dispatch({ type: 'PROFILE_LOAD_SUCCESS', profile, queryId: ref.queryId });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Trait profile unavailable';
       console.warn('[WARN] Trait profile failed:', message);
-      dispatch({ type: 'PROFILE_LOAD_ERROR', message });
+      dispatch({ type: 'PROFILE_LOAD_ERROR', message, queryId: ref.queryId });
     }
   };
 }

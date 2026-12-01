@@ -18,52 +18,60 @@ def clean_cursor():
     pool._first_fetch_skipped.clear()
 
 
-def _stub_query(monkeypatch, params="search_text=blouse"):
+def _stub_query(monkeypatch, params="search_text=blouse", upload_id=None):
     monkeypatch.setattr(
         pool,
-        "get_query_by_upload_id",
-        lambda upload_id: QueryDTO(id=7, search_keyword="blouse", query_params=params),
+        "get_query_by_id",
+        lambda query_id: QueryDTO(
+            id=query_id, search_keyword="blouse", query_params=params, upload_id=upload_id
+        ),
+    )
+
+
+def _stub_rank(monkeypatch):
+    monkeypatch.setattr(
+        pool, "process_and_rank_pool", lambda items, upload_id=None, keyword_mode=False: list(items)
     )
 
 
 def test_first_fetch_is_skipped_only_once_for_native_queries(monkeypatch):
     _stub_query(monkeypatch, params="search_by_image_id=06_abc")
 
-    assert pool.should_skip_first_fetch(42) is True
-    assert pool.should_skip_first_fetch(42) is False
+    assert pool.should_skip_first_fetch(7) is True
+    assert pool.should_skip_first_fetch(7) is False
 
 
 def test_keyword_queries_never_skip_a_fetch(monkeypatch):
     _stub_query(monkeypatch, params="search_text=blouse")
 
-    assert pool.should_skip_first_fetch(42) is False
-    assert pool.should_skip_first_fetch(42) is False
+    assert pool.should_skip_first_fetch(7) is False
+    assert pool.should_skip_first_fetch(7) is False
 
 
 def test_first_fetch_check_is_fail_soft_before_the_query_write(monkeypatch):
-    def _missing(upload_id):
+    def _missing(query_id):
         raise ValueError("no query yet")
 
-    monkeypatch.setattr(pool, "get_query_by_upload_id", _missing)
+    monkeypatch.setattr(pool, "get_query_by_id", _missing)
 
-    assert pool.should_skip_first_fetch(42) is False
+    assert pool.should_skip_first_fetch(7) is False
 
 
 def test_new_search_restores_the_first_fetch_skip(monkeypatch):
     _stub_query(monkeypatch, params="search_by_image_id=06_abc")
-    assert pool.should_skip_first_fetch(42) is True
+    assert pool.should_skip_first_fetch(7) is True
 
-    pool.reset_page_cursor(42)
+    pool.reset_page_cursor(7)
 
-    assert pool.should_skip_first_fetch(42) is True
+    assert pool.should_skip_first_fetch(7) is True
 
 
 def test_fetch_more_merges_only_unseen_items(monkeypatch):
     _stub_query(monkeypatch)
     monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: {"a", "b"})
-    scraped = {_item("b"), _item("c"), _item("d")}  # SearchItems hash by identity
+    scraped = [_item("b"), _item("c"), _item("d")]
     monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: scraped)
-    monkeypatch.setattr(pool, "process_and_rank_pool", lambda items, uid: list(items))
+    _stub_rank(monkeypatch)
 
     written = {}
 
@@ -73,28 +81,51 @@ def test_fetch_more_merges_only_unseen_items(monkeypatch):
 
     monkeypatch.setattr(pool, "insert_search_items", fake_insert)
 
-    count = pool.fetch_more_for_upload(42)
+    count = pool.fetch_more_for_query(7)
 
     assert count == 2
     assert written["query_id"] == 7
     assert written["urls"] == {"c", "d"}
 
 
+def test_fetch_more_keeps_scraped_order_for_the_fresh_slice(monkeypatch):
+    """A page merged into an existing pool keeps Vinted's order, not a set's order."""
+    _stub_query(monkeypatch)
+    monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: {"b"})
+    monkeypatch.setattr(
+        pool,
+        "scrape_vinted_pool",
+        lambda params: [_item("a"), _item("b"), _item("c"), _item("d")],
+    )
+    seen = []
+
+    def capture_rank(items, upload_id=None, keyword_mode=False):
+        seen.extend(item.url for item in items)
+        assert isinstance(items, list)
+        return list(items)
+
+    monkeypatch.setattr(pool, "process_and_rank_pool", capture_rank)
+    monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
+
+    assert pool.fetch_more_for_query(7) == 3
+    assert seen == ["a", "c", "d"]
+
+
 def test_fetch_more_advances_the_page(monkeypatch):
     _stub_query(monkeypatch)
     monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: set())
-    monkeypatch.setattr(pool, "process_and_rank_pool", lambda items, uid: list(items))
+    _stub_rank(monkeypatch)
     monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
 
     seen = []
     monkeypatch.setattr(
         pool,
         "scrape_vinted_pool",
-        lambda params: seen.append(params) or {_item(f"x{len(seen)}")},
+        lambda params: seen.append(params) or [_item(f"x{len(seen)}")],
     )
 
-    pool.fetch_more_for_upload(42)
-    pool.fetch_more_for_upload(42)
+    pool.fetch_more_for_query(7)
+    pool.fetch_more_for_query(7)
 
     assert seen[0].endswith("&page=2")
     assert seen[1].endswith("&page=3")
@@ -105,55 +136,96 @@ def test_fetch_more_stops_at_the_page_cap(monkeypatch):
     monkeypatch.setattr(
         pool, "scrape_vinted_pool", lambda params: pytest.fail("scraper must not be called past the cap")
     )
-    pool._page_cursor[42] = pool.MAX_PAGE
+    pool._page_cursor[7] = pool.MAX_PAGE
 
-    assert pool.fetch_more_for_upload(42) == 0
+    assert pool.fetch_more_for_query(7) == 0
 
 
 def test_fetch_more_without_query_params_is_a_logged_noop(monkeypatch):
     _stub_query(monkeypatch, params=None)
     monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: pytest.fail("nothing to scrape without params"))
 
-    assert pool.fetch_more_for_upload(42) == 0
+    assert pool.fetch_more_for_query(7) == 0
 
 
 def test_fetch_more_duplicate_page_adds_nothing(monkeypatch):
     _stub_query(monkeypatch)
     monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: {"a"})
-    monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: {_item("a")})
+    monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: [_item("a")])
     monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: pytest.fail("no new rows to insert"))
 
-    assert pool.fetch_more_for_upload(42) == 0
+    assert pool.fetch_more_for_query(7) == 0
     # The cursor still moves so the next feedback asks for a different page.
-    assert pool._page_cursor[42] == 2
+    assert pool._page_cursor[7] == 2
 
 
 def test_fetch_more_uses_native_page_for_image_seeded_query(monkeypatch):
-    _stub_query(monkeypatch, params="search_by_image_id=06_abc")
+    _stub_query(monkeypatch, params="search_by_image_id=06_abc", upload_id=6)
     monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: set())
-    monkeypatch.setattr(pool, "process_and_rank_pool", lambda items, uid: list(items))
+    _stub_rank(monkeypatch)
     monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
     seen = []
 
     def fake_native(params):
         seen.append(params)
-        return NativePage(items={_item(f"n{len(seen)}")}, total_pages=10)
+        return NativePage(items=[_item(f"n{len(seen)}")], total_pages=10)
 
     monkeypatch.setattr(pool, "fetch_image_search_page", fake_native)
     monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: pytest.fail("keyword scraper must not run"))
 
-    assert pool.fetch_more_for_upload(42) == 1
+    assert pool.fetch_more_for_query(7) == 1
     assert seen == ["search_by_image_id=06_abc&page=2"]
 
 
 def test_fetch_more_stops_at_native_total_pages(monkeypatch):
-    _stub_query(monkeypatch, params="search_by_image_id=06_abc")
-    pool._page_cursor[42] = 2
+    _stub_query(monkeypatch, params="search_by_image_id=06_abc", upload_id=6)
+    pool._page_cursor[7] = 2
     monkeypatch.setattr(
         pool,
         "fetch_image_search_page",
-        lambda params: NativePage(items={_item("x")}, total_pages=2),
+        lambda params: NativePage(items=[_item("x")], total_pages=2),
     )
     monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: pytest.fail("no page past total_pages"))
 
-    assert pool.fetch_more_for_upload(42) == 0
+    assert pool.fetch_more_for_query(7) == 0
+
+
+def test_fetch_more_passes_query_upload_and_keyword_mode_to_ranking(monkeypatch):
+    """New pages inherit the query's seed mode: keyword pools have no upload anchor."""
+    _stub_query(monkeypatch, params="search_text=blouse", upload_id=None)
+    monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: set())
+    monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: [_item("new")])
+    monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
+    seen = {}
+
+    def capture_rank(items, upload_id=None, keyword_mode=False):
+        seen.update(upload_id=upload_id, keyword_mode=keyword_mode)
+        return list(items)
+
+    monkeypatch.setattr(pool, "process_and_rank_pool", capture_rank)
+
+    pool.fetch_more_for_query(7)
+
+    assert seen == {"upload_id": None, "keyword_mode": True}
+
+
+def test_fetch_more_uses_the_upload_for_image_seeded_ranking(monkeypatch):
+    _stub_query(monkeypatch, params="search_by_image_id=06_abc", upload_id=6)
+    monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: set())
+    monkeypatch.setattr(
+        pool,
+        "fetch_image_search_page",
+        lambda params: NativePage(items=[_item("new")], total_pages=10),
+    )
+    monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
+    seen = {}
+
+    def capture_rank(items, upload_id=None, keyword_mode=False):
+        seen.update(upload_id=upload_id, keyword_mode=keyword_mode)
+        return list(items)
+
+    monkeypatch.setattr(pool, "process_and_rank_pool", capture_rank)
+
+    pool.fetch_more_for_query(7)
+
+    assert seen == {"upload_id": 6, "keyword_mode": False}

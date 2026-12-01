@@ -1,6 +1,7 @@
 import io
 import logging
 import threading
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 
 import cloudscraper
@@ -14,6 +15,7 @@ from config import DINO_MODEL_ID as MODEL_ID
 from config import SAVE_UPLOAD_IMAGES
 from dtos import SearchItem
 from model.repository.user_uploads import get_embedding_by_upload_id, insert_embedding_for_upload
+from service.scoring import DINO_DIM
 from service.timing import timed
 
 from .repository import get_upload_bytes_by_id
@@ -187,9 +189,20 @@ def _run_clip(successful, downloaded):
             item.clip_embedding = features[i].squeeze().numpy().tolist()
 
 
-def process_and_rank_pool(scraped_items: set[SearchItem], upload_id: int) -> list[SearchItem]:
-    with timed(logger, "rank anchor", upload_id=upload_id):
-        anchor_array = _anchor_array(upload_id)
+def process_and_rank_pool(
+    scraped_items: Iterable[SearchItem], upload_id: int | None = None, keyword_mode: bool = False
+) -> list[SearchItem]:
+    """Vectorise a scraped pool.
+
+    Image searches rank by DINO cosine against the upload. Keyword searches keep the
+    scraped order and a neutral score, but still compute DINO vectors so feedback can
+    rerank the pool later.
+    """
+    if keyword_mode:
+        anchor_array = np.zeros((1, DINO_DIM), dtype=float)
+    else:
+        with timed(logger, "rank anchor", upload_id=upload_id):
+            anchor_array = _anchor_array(upload_id)
 
     with timed(logger, "rank image_downloads", items=len(scraped_items)):
         downloaded = _download_images(scraped_items)
@@ -201,6 +214,10 @@ def process_and_rank_pool(scraped_items: set[SearchItem], upload_id: int) -> lis
 
     # FashionCLIP runs off the request path (see service.background_clip); the initial
     # display and visual reranking only need DINO cosine.
+    if keyword_mode:
+        for item in ranked_pool:
+            item.similarity_score = 1.0
+        return ranked_pool
     ranked_pool.sort(key=lambda x: x.similarity_score, reverse=True)
     return ranked_pool
 

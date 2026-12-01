@@ -58,6 +58,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search_keyword": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Keyword
+         * @description Keyword-only search: no upload field exists, so ranking uses pool-mean anchors.
+         */
+        post: operations["search_keyword_search_keyword_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/rerank": {
         parameters: {
             query?: never;
@@ -123,10 +143,7 @@ export interface paths {
         put?: never;
         /**
          * Undo Feedback
-         * @description Remove the last feedback event for an upload and re-rank the pool.
-         *
-         *     Undo never fetches more pages, so it stays cadence-neutral: add-then-undo does not
-         *     consume a fetch-more slot.
+         * @description Remove the last feedback event for a session and re-rank without fetching.
          */
         post: operations["undo_feedback_undo_feedback_post"];
         delete?: never;
@@ -144,7 +161,7 @@ export interface paths {
         };
         /**
          * Last Feedback
-         * @description Return the most recent feedback event for an upload (for an undo preview), or 404.
+         * @description Return the most recent feedback event for a session (undo preview), or 404.
          */
         get: operations["last_feedback_feedback_last_get"];
         put?: never;
@@ -214,8 +231,10 @@ export interface components {
         };
         /** BatchRerankRequest */
         BatchRerankRequest: {
+            /** Query Id */
+            query_id?: number | null;
             /** Upload Id */
-            upload_id: number;
+            upload_id?: number | null;
             /** Feedback */
             feedback: components["schemas"]["FeedbackEvent"][];
             /**
@@ -253,7 +272,10 @@ export interface components {
             /** Aesthetic */
             aesthetic?: string | null;
         };
-        /** FetchInitialRequest */
+        /**
+         * FetchInitialRequest
+         * @description Image-seeded search: the upload carries the anchor vectors.
+         */
         FetchInitialRequest: {
             /** Uploadid */
             uploadId: number;
@@ -274,6 +296,8 @@ export interface components {
         FetchInitialResponse: {
             /** Pool */
             pool: components["schemas"]["ItemResponse"][];
+            /** Query Id */
+            query_id: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -293,10 +317,33 @@ export interface components {
             /** Rerank Score */
             rerank_score?: number | null;
         };
-        /** RerankRequest */
+        /**
+         * KeywordSearchRequest
+         * @description Keyword-only search: no upload field exists, so no image anchor can leak in.
+         */
+        KeywordSearchRequest: {
+            /** Keyword */
+            keyword: string;
+            /** Selectedsizes */
+            selectedSizes: string;
+            /** Selectedcategory */
+            selectedCategory: string;
+            /** Selectedcolors */
+            selectedColors: string;
+            /** Maxprice */
+            maxPrice: string;
+            /** Selectedconditions */
+            selectedConditions: string;
+        };
+        /**
+         * RerankRequest
+         * @description A feedback request scoped by query (keyword mode) or upload (image mode).
+         */
         RerankRequest: {
+            /** Query Id */
+            query_id?: number | null;
             /** Upload Id */
-            upload_id: number;
+            upload_id?: number | null;
             /** Item Url */
             item_url: string;
             /**
@@ -338,8 +385,10 @@ export interface components {
         };
         /** UndoFeedbackRequest */
         UndoFeedbackRequest: {
+            /** Query Id */
+            query_id?: number | null;
             /** Upload Id */
-            upload_id: number;
+            upload_id?: number | null;
             /**
              * Fetch More
              * @default false
@@ -452,6 +501,39 @@ export interface operations {
             };
         };
     };
+    search_keyword_search_keyword_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FetchInitialResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rerank_pool_rerank_post: {
         parameters: {
             query?: never;
@@ -520,8 +602,9 @@ export interface operations {
     };
     trait_profile_trait_profile_get: {
         parameters: {
-            query: {
-                upload_id: number;
+            query?: {
+                query_id?: number | null;
+                upload_id?: number | null;
                 item_url?: string | null;
             };
             header?: never;
@@ -585,8 +668,9 @@ export interface operations {
     };
     last_feedback_feedback_last_get: {
         parameters: {
-            query: {
-                upload_id: number;
+            query?: {
+                query_id?: number | null;
+                upload_id?: number | null;
             };
             header?: never;
             path?: never;

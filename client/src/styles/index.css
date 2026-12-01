@@ -52,6 +52,31 @@
     display: block;
 }
 
+/* Search-mode tabs (prototype C): tabs + a short caption per mode */
+.mode-tabs { margin-bottom: 14px; }
+.mode-tabs-buttons {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    gap: 18px;
+}
+.mode-tab {
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 0 0 9px;
+    cursor: pointer;
+}
+.mode-tab.on { color: var(--accent); border-bottom-color: var(--accent); }
+.mode-tab:disabled { opacity: 0.5; cursor: not-allowed; }
+.mode-caption {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin: 9px 2px 0;
+}
+
 /* Action Group Bar for Uploading & Keyword Searching */
 .search-action-bar {
     display: flex;

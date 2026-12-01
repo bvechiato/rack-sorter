@@ -1,4 +1,5 @@
 import Header from './components/Header';
+import ModeTabs from './components/ModeTabs';
 import ErrorBoundary from './components/ErrorBoundary';
 import SearchActionBar from './components/SearchActionBar';
 import StyleStrip from './components/StyleStrip';
@@ -10,6 +11,7 @@ import ActiveFiltersSummary from './components/preferences/ActiveFiltersSummary'
 import LoadingIndicator from './components/LoadingIndicator';
 import { useActions } from './state/actions';
 import {
+  selectBusy,
   selectFetchingMore,
   selectLoading,
   selectSearching,
@@ -28,6 +30,7 @@ function App() {
   const { analysis, filters, search, ui } = state;
 
   const loading = selectLoading(search);
+  const busy = selectBusy(search);
   const searching = selectSearching(search);
   const fetchingMore = selectFetchingMore(search);
   const undoing = selectUndoing(search);
@@ -76,14 +79,17 @@ function App() {
       <div>
       <Header />
 
+      <ModeTabs mode={analysis.mode} onChange={actions.setMode} disabled={busy} />
+
       <SearchActionBar
+        mode={analysis.mode}
         confirmedKeyword={analysis.confirmedKeyword}
         setConfirmedKeyword={actions.setConfirmedKeyword}
         onImageUpload={handleImageUpload}
         analyzing={analysis.loading}
       />
 
-      {analysis.showSuggestions && (
+      {analysis.mode === 'image' && analysis.showSuggestions && (
         <KeywordSuggestions
           keywords={analysis.suggestedKeywords}
           confirmedKeyword={analysis.confirmedKeyword}
@@ -109,7 +115,7 @@ function App() {
 
       <StyleStrip
         active={search.aesthetics}
-        disabled={!analysis.uploadId || search.products.length === 0}
+        disabled={search.products.length === 0}
         busy={loading}
         onToggle={handleToggleAesthetic}
       />

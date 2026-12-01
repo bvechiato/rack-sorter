@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-11-30**, branch `main` at `8925502` + issue #62 changes in the working tree.
+Last verified: **2026-12-01**, branch `main` at `2ee1b24` + separate keyword endpoint, per-mode sessions, 24-item response cap and review fixes in the working tree.
 
 ## System map
 
@@ -17,17 +17,17 @@ flowchart LR
     classDef storage fill:#2a2f36,stroke:#cbd5e1,color:#e2e8f0,stroke-width:2px;
 
     subgraph Client["React client"]
-        UI(["UI + store"])
+        UI(["UI + store + mode tabs"])
         API(["api.ts"])
     end
 
     subgraph Routes["FastAPI routes"]
         AN{{"POST /analyze"}}
         FI{{"POST /fetch_initial"}}
+        KW{{"POST /search_keyword"}}
         RR{{"POST /rerank_batch"}}
         UF{{"POST /undo_feedback"}}
-        TP{{"GET /trait-profile"}}
-        LF{{"GET /feedback/last"}}
+        TP{{"GET /trait-profile · /feedback/last"}}
     end
 
     subgraph Services["Search + ML services"]
@@ -50,9 +50,10 @@ flowchart LR
     end
 
     UI --> API
-    API --> AN & FI & RR & UF & TP & LF
+    API --> AN & FI & KW & RR & UF & TP
     AN --> CL & EV & SEED
-    FI --> SEED & DN
+    FI --> SEED & DN & EV
+    KW --> SEED & DN & EV
     RR --> FD & AL
     AL --> RR
     TP --> PR
@@ -64,7 +65,7 @@ flowchart LR
     SEED --> VI
 
     class UI,API client
-    class AN,FI,RR,UF,TP,LF route
+    class AN,FI,KW,RR,UF,TP route
     class EV,SEED,DN,CL,FD,PR,AL service
     class VI external
     class DB,FS storage
@@ -75,17 +76,17 @@ flowchart LR
 | Flow | Entry points (client → server) |
 | --- | --- |
 | [01: Image analysis](#flow-01-image-analysis) | `SearchActionBar.tsx`, `state/commands.ts`, `api.ts` → `routes/analyze.py`, `identifier.py`, `eval_db.py` |
-| [02: Initial search](#flow-02-initial-search) | `PreferencesPanel.tsx`, `state/commands.ts`, `api.ts` → `routes/search.py`, `seed_flow.py`, `rank.py`, `eval_db.py` |
+| [02: Initial search](#flow-02-initial-search) | `ModeTabs.tsx`, `PreferencesPanel.tsx`, `state/commands.ts`, `api.ts` → `routes/search.py` (`/fetch_initial` or `/search_keyword`), `seed_flow.py`, `rank.py`, `eval_db.py` |
 | [03: Feedback](#flow-03-feedback-and-undo) | `ProductCard.tsx`, undo bar, `state/commands.ts`, `api.ts` → `routes/search.py`, `feedback_flow.py`, `pool.py`, `rerank.py` |
 | [04: Trait tuning](#flow-04-trait-tuning-and-style-strip) | `StyleStrip.tsx`, `TraitSheet.tsx`, `state/commands.ts` → `routes/search.py`, `rerank.py`, `trait_scoring.py`, `aesthetic_scoring.py` |
 | [05: Trait profile](#flow-05-trait-profile) | `TraitSheet.tsx`, `state/commands.ts` → `routes/search.py`, `profile.py` |
-| [06: Session state](#flow-06-preferences-and-session-state) | `state/store.tsx`, `state/persistence.ts`, `App.tsx`, `PreferencesPanel.tsx` |
+| [06: Session state](#flow-06-preferences-and-session-state) | `state/store.tsx`, `state/persistence.ts`, `App.tsx`, `ModeTabs.tsx` |
 
 Paths are relative to `client/src/` and `server/`. There are no browser E2E specs; see Verification.
 
 ## Flow 01: Image analysis
 
-Upload a reference photo, extract search signals, and seed the filter panel.
+In image mode, upload a reference photo, extract search signals, and seed the filter panel. Keyword mode skips this flow entirely.
 
 ```mermaid
 flowchart TD
@@ -100,43 +101,46 @@ flowchart TD
     S --> K[Seed keyword / colour / category]
     K --> P[Open filters]
     P --> N[Initial search]
-    U -. no image .-> BLOCK[Client rejects]
+    M[No image] -. Keyword tab .-> KW[POST /search_keyword]
 ```
 
 **Design decisions**
 
-- One image = one `upload_id` = one session. Suggestions seed category/colours and open the filters; a search requires an analyzed upload.
-- The query image is uploaded to Vinted best-effort and only its id is stored. A failed upload or `RS_SEED_MODE=keyword` sends the next search down the keyword fallback.
+- One image = one `upload_id`; upload vectors seed a native search. Suggestions seed category/colours and open the filters.
+- The query image is uploaded to Vinted best-effort and only its id is stored. A failed upload or `RS_SEED_MODE=keyword` sends the next image-mode search down the keyword fallback.
 - Anchor DINO and FashionCLIP vectors are stored. Image bytes are written only with the dev flag `RS_SAVE_UPLOAD_IMAGES`.
+- The two flows are separate endpoints: `/fetch_initial` requires an upload; `/search_keyword` has no upload field at all and never calls `/analyze`.
 
 ## Flow 02: Initial search
 
-Turn the reference image and filters into a ranked, persisted candidate pool.
+Turn a keyword and filters into a ranked, persisted candidate pool identified by a `query_id`. Two endpoints share the rest of the pipeline.
 
 ```mermaid
 flowchart TD
-    A[Apply filters] --> Q[POST /fetch_initial]
-    Q -- native: image id --> V[(Vinted)]
-    Q -- fallback: search_text --> V
+    A[Apply filters] --> Q[POST /fetch_initial with upload]
+    A --> K[POST /search_keyword, no upload]
+    Q -- image id --> V[(Vinted)]
+    K -- search_text --> V
     V --> P[Parse RSC or HTML]
-    P --> D[DINO batch 16]
-    D --> R[Rank by DINO cosine]
-    R --> S[(Persist full pool)]
-    S --> G[Return top 24]
-    S -. background .-> C[CLIP backfill]
-    S -. async write .-> F2[⚠ F2]
+    P -- image --> D[DINO batch 16, rank by cosine]
+    P -- keyword --> O[Keep scrape order, score 1.0]
+    D --> S[(Persist full pool + query_id)]
+    O --> S
+    S --> G[Return top 24 in current order]
+    S -. background .-> C[CLIP backfill by query_id]
     Q -. failure .-> ERR[Upstream / batch error]
 ```
 
 **Design decisions**
 
-- Native search sends `search_by_image_id` plus filters (keyword dropped); the fallback sends `search_text`. Filters may be ignored by Vinted; there is no local re-filtering.
-- DINO cosine ranks the whole stored pool; CLIP vectors are generated in the background after the response (F10). The DB write is also async (F2).
-- Native responses are capped to 24 items ordered by Vinted's ordinal score **within that one response only** — never across pages, never exposed to the client, never used in a rerank. DINO still owns every rerank; the keyword fallback returns the whole pool.
+- Native search sends `search_by_image_id` plus filters (keyword dropped); `/search_keyword` sends `search_text`. Filters may be ignored by Vinted; there is no local re-filtering. The keyword scraper preserves Vinted's parse order while deduplicating, so the first 24 are deterministic.
+- Image mode computes DINO vectors and ranks the whole pool by cosine against the upload. `/search_keyword` also computes DINO vectors for later feedback but keeps scrape order and a neutral score (1.0) before any feedback, and stores `queries.upload_id = NULL`.
+- The query row is written synchronously and its `query_id` is returned to the client; CLIP vectors are backfilled in the background after the response (F10).
+- Every response is capped to 24 items; the stored pool stays complete and reranking always uses all of it. Only the initial native response orders items by Vinted's ordinal score **within that one response only** — never across pages, never exposed to the client, never used in a rerank. Keyword responses keep scrape order before feedback and rerank order afterwards.
 
 ## Flow 03: Feedback and undo
 
-Each tap reranks the stored pool; the third tap also manages catalogue pages.
+Each tap reranks the stored pool; the third tap also manages catalogue pages. Sessions are keyed by `query_id`, with `upload_id` still accepted for image-mode clients.
 
 ```mermaid
 sequenceDiagram
@@ -147,34 +151,35 @@ sequenceDiagram
     participant ML as Rerank
     participant DB as SQLite
 
-    UI->>API: /rerank_batch or /undo_feedback
+    UI->>API: /rerank_batch or /undo_feedback (query_id or upload_id)
     alt undo
         API->>FB: undo and rerank
-        FB->>DB: delete last feedback row
+        FB->>DB: delete last feedback row for query
         Note over FB: no page fetch (cadence-neutral)
     else feedback
-        FB->>DB: insert event(s)
-        Note over UI: 3rd tap: first rerank reuses pool, later ones fetch a page
+        FB->>DB: insert event(s) for query
+        Note over UI: 3rd tap: first native rerank reuses pool, later ones fetch a page
         FB->>V: fetch next page (pages 2–8)
         V-->>FB: listings
         FB->>ML: rank and insert unseen
     end
-    FB->>DB: read pool + full feedback history
-    FB->>ML: rerank
-    ML-->>UI: capped pool (≤24 on native)
+    FB->>DB: read query pool + full feedback history
+    FB->>ML: rerank with anchor or pool mean
+    ML-->>UI: capped pool (≤24)
     Note over FB: cursor is in-process (F5)
 ```
 
 **Design decisions**
 
-- Every event reranks all stored items with the full feedback history; last-write-wins dedupe happens when the history is folded. Native responses are capped to 24.
-- The client asks for a page on the third tap; the first such request for a native upload reuses the stored 96 instead. Later requests fetch pages 2–8, fail-soft, with an in-process cursor (F5).
-- Undo deletes the last feedback row, reranks without fetching, gives back one cadence slot, and needs explicit confirmation; aesthetic chips are undone by untoggling them.
-- The `upload_id` defines the session: re-searching keeps filters and steering, a new upload starts fresh.
+- Every event reranks all stored items with that query's full feedback history; last-write-wins dedupe happens when the history is folded. Every response is capped to 24 items.
+- Image mode anchors visual intent on the uploaded DINO vector; keyword mode uses the normalised pool mean, recomputed on each rerank. Page merges shift the base; undo removes a feedback event and leaves the pool unchanged. The server resolves the upload id from the query row, so a keyword session cannot inherit image vectors.
+- The client asks for a page on the third tap; the first such request for a native query reuses the stored 96 instead. Later requests fetch pages 2–8, fail-soft, with an in-process cursor keyed by `query_id` (F5).
+- Undo deletes the last feedback row for the query, reranks without fetching, gives back one cadence slot, and needs explicit confirmation; aesthetic chips are undone by untoggling them.
+- A new search gets a new `query_id` and fresh feedback. Switching tabs swaps to the other mode's saved session; each mode keeps its own results and steering.
 
 ## Flow 04: Trait tuning and style strip
 
-Steer with fixed physical traits (Tune sheet) or absolute free-text style phrases (StyleStrip).
+Steer with fixed physical traits (Tune sheet) or absolute free-text style phrases (StyleStrip) in either mode.
 
 ```mermaid
 sequenceDiagram
@@ -184,16 +189,17 @@ sequenceDiagram
 
     UI->>API: aesthetic events on chip tap
     UI->>API: physical events on Done
-    API->>ML: rerank
+    API->>ML: rerank (query_id)
     ML-->>UI: capped pool
     Note over ML: aesthetic: last write wins per phrase, absolute, no clicked item
-    Note over ML: physical: last write wins per item + concept
+    Note over ML: physical: last write wins per item + concept; anchor or pool-mean CLIP
 ```
 
 **Design decisions**
 
 - Physical traits use a closed vocabulary; the sheet queues picks until Done. Aesthetic phrases apply immediately and are absolute — direction comes from the phrase, not a clicked item or the anchor.
 - The two lanes stay separate: aesthetic events never feed the visual intent vector. Last-write-wins per `(item_url, concept)` and per phrase; flat axes, blank phrases and missing vectors skip the event.
+- Keyword mode replaces the missing photo CLIP anchor with the normalised pool-mean CLIP vector; relative trait semantics and the positive neutral tie-break are unchanged.
 
 ## Flow 05: Trait profile
 
@@ -207,42 +213,44 @@ sequenceDiagram
     participant DB as SQLite
     participant ML as CLIP + axes
 
-    UI->>API: GET /trait-profile on open
+    UI->>API: GET /trait-profile on open (query_id)
     API->>P: build_trait_profile
-    P->>DB: latest query + anchor
+    P->>DB: query pool + optional upload anchor
     P->>ML: ensure CLIP vectors, project axes
-    alt vectors available
-        ML-->>UI: radar
-    else missing anchor or vectors
+    alt candidate vectors available
+        ML-->>UI: radar (neutral anchor if unavailable)
+    else no candidate vectors
         API-->>UI: axes unavailable (F9)
     end
 ```
 
 **Design decisions**
 
-- Projects stored anchor and item CLIP vectors onto fixed axes with pool-wide mean/spread; no feedback history is folded in.
+- Projects anchor and item CLIP vectors onto fixed axes with pool-wide mean/spread; no feedback history is folded in. Keyword mode uses the pool-mean CLIP vector as the anchor; a missing image anchor or a cancelling mean yields a neutral anchor rather than a failed request, so the radar still shows pool statistics.
 - Loaded on sheet open and after applying picks. A fresh pool may trigger on-demand CLIP encoding (F10); failure leaves ranking untouched.
 
 ## Flow 06: Preferences and session state
 
-What survives analysis, searches, and reloads.
+What survives mode switches, searches, and reloads.
 
 ```mermaid
 flowchart TD
     M[App mount] --> L[(localStorage)]
-    L --> R[Restore sizes / price / conditions]
+    L --> R[Restore mode + keyword + sizes / price / conditions]
     R --> P[Filters panel]
-    A[Analyze image] --> D[Seed category + colours]
+    T[Switch mode tabs] --> X[Restore the other mode's saved session]
+    A[Analyze image in image mode] --> D[Seed category + colours]
     D --> P
     P --> Q[Apply filters → search]
-    Q --> N[New search keeps filters]
+    Q --> N[New query keeps filters and mode]
     N --> P
 ```
 
 **Design decisions**
 
 - The client is store-first: one `AppState` tree, one root reducer, async I/O in commands, UI components send intents only. One status union covers requests; undo has one stage marker.
-- Sizes, price and conditions persist in `localStorage`; category and colours are session-only and analysis-seeded. A new search keeps filters and steering but clears results, counter and profile.
+- Mode, keyword, sizes, price and conditions persist in `localStorage`; category and colours are session-only and analysis-seeded. A new search keeps filters and mode but clears results, counter, feedback and profile.
+- Switching tabs swaps sessions without clearing either one; in-flight I/O is stamped with its query id so a late response cannot overwrite the other session. The upload tile and suggestions appear only in image mode; an upload that finishes while keyword mode is active stays in the image session, cannot be sent by a keyword request and does not overwrite the typed keyword or filters.
 
 ## Integration & fault map
 
@@ -252,15 +260,16 @@ flowchart TD
 | --- | --- | --- | --- |
 | `GET` | `/health` | `routes/health.py` | Liveness. |
 | `POST` | `/analyze` | `routes/analyze.py` | Multipart upload; stores anchor vectors and best-effort Vinted image id. |
-| `POST` | `/fetch_initial` | `routes/search.py` | Native or keyword seed; returns top 24 on native, full pool on keyword. |
-| `POST` | `/rerank` | `routes/search.py` | Legacy single-event rerank. |
-| `POST` | `/rerank_batch` | `routes/search.py` | Feedback path; native response capped to 24. |
-| `POST` | `/undo_feedback` | `routes/search.py` | Remove last event and rerank; never fetches. |
-| `GET` | `/feedback/last` | `routes/search.py` | Undo preview, 404 if none. |
-| `GET` | `/trait-profile` | `routes/search.py` | Debug projections; needs CLIP vectors. |
+| `POST` | `/fetch_initial` | `routes/search.py` | Image only: requires a valid `uploadId`; returns `query_id` and at most 24 items. |
+| `POST` | `/search_keyword` | `routes/search.py` | Keyword only: no upload field; stores a query with `upload_id = NULL`. |
+| `POST` | `/rerank` | `routes/search.py` | Legacy single-event rerank; `query_id` or `upload_id`. |
+| `POST` | `/rerank_batch` | `routes/search.py` | Feedback path; response capped to 24; `query_id` or `upload_id`. |
+| `POST` | `/undo_feedback` | `routes/search.py` | Remove last event for the session and rerank; never fetches. |
+| `GET` | `/feedback/last` | `routes/search.py` | Undo preview by `query_id` or `upload_id`, 404 if none. |
+| `GET` | `/trait-profile` | `routes/search.py` | Debug projections by `query_id` or `upload_id`; needs CLIP vectors. |
 | `GET` | `/` , `/manifest.json` , `/assets/*` | `main.py` | Built client assets. |
 
-No auth, sessions, tokens or ownership checks; upload IDs are enumerable (F6).
+No auth, sessions, tokens or ownership checks; ids are enumerable (F6). Feedback, undo and paging are keyed by `query_id`; `upload_id` is accepted for image-mode clients and resolved to that upload's newest query.
 
 ### External boundaries
 
@@ -277,11 +286,9 @@ No auth, sessions, tokens or ownership checks; upload IDs are enumerable (F6).
 
 | ID | Area | Limitation |
 | --- | --- | --- |
-| **F1** | Search & upload | `/fetch_initial` with `uploadId: 0` returns 500. |
-| **F2** | Search & upload | `/fetch_initial` returns before the DB write; early feedback can race it. |
 | **F5** | Feedback & ranking | Page cursor is in-process and capped at page 8. |
 | **F6** | Security | No auth or ownership checks. |
-| **F9** | Trait profile | `/trait-profile` fails without anchor or candidate CLIP vectors. |
+| **F9** | Trait profile | `/trait-profile` fails only when no candidate has CLIP vectors; a missing anchor gives a neutral radar. |
 | **F10** | Search & ranking | CLIP is backfilled after the response; trait/aesthetic/profile requests before completion fall back to on-demand encoding. |
 
 ## Verification & harness
@@ -298,11 +305,11 @@ Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/te
 | Flow | Closest automated coverage |
 | --- | --- |
 | 01 | `test_smoke.py`, `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `SearchActionBar.test.tsx`, `commands.test.ts` |
-| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `commands.test.ts` |
+| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `commands.test.ts`, `ModeTabs.test.tsx` |
 | 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `search.test.ts`, `commands.test.ts` |
 | 04 | `test_traits.py`, `test_aesthetic_scoring.py`, `test_rerank.py`; client `search.test.ts` |
 | 05 | `test_profile.py` |
-| 06 | client `store.test.ts`, `store.integration.test.tsx`, `persistence.test.ts`, `filters.test.ts` |
+| 06 | client `store.test.ts`, `store.integration.test.tsx`, `persistence.test.ts`, `filters.test.ts`, `analysis.test.ts`, `App.test.tsx` |
 
 <details>
 <summary>Manual UI smoke checklist</summary>
@@ -314,7 +321,11 @@ Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/te
 5. Open Tune → radar loads or shows axes unavailable; queue traits → Done → rerank; reopen to see applied picks.
 6. Style strip → tap a chip to rerank; tap again to remove it.
 7. Undo → preview, Confirm → rerank with no fetch and one cadence slot returned; add-then-undo fires no fetch.
-8. Stop the backend and retry → error path. Optional live check: `RS_ALLOW_LIVE_VINTED=1 python3 scripts/verify_native_image_search.py photo.jpg`.
+8. Switch to Keyword mode → upload control disappears; type a keyword and search → ≤24 cards in scrape order with a neutral score.
+9. In keyword mode: More/Less, trait tuning, style chip, third-tap page fetch and undo all work; the trait radar shows pool-mean axes and the clicked item's polygon.
+10. Switch back to Image mode → the earlier image results and upload tile are still there; switch again → the keyword results and steering are intact.
+11. Reload → mode and keyword return, results are empty; start an upload and switch to Keyword before it finishes → the completed upload cannot leak into the keyword session.
+12. Stop the backend and retry → error path. Optional live check: `RS_ALLOW_LIVE_VINTED=1 python3 scripts/verify_native_image_search.py photo.jpg`.
 
 Record which steps actually ran. Do not claim an E2E pass from unit tests alone.
 
