@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
+import type { SearchMode } from '../state/mode';
 
 type Props = {
+  mode: SearchMode;
   confirmedKeyword: string;
   setConfirmedKeyword: (v: string) => void;
   onImageUpload: (file: File | null) => void;
   analyzing: boolean;
 };
 
-const SearchActionBar: React.FC<Props> = ({ confirmedKeyword, setConfirmedKeyword, onImageUpload, analyzing }) => {
+const SearchActionBar: React.FC<Props> = ({ mode, confirmedKeyword, setConfirmedKeyword, onImageUpload, analyzing }) => {
   const [backgroundImage, setBackgroundImage] = useState<string | null>(null);
 
   const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -27,29 +29,32 @@ const SearchActionBar: React.FC<Props> = ({ confirmedKeyword, setConfirmedKeywor
   return (
     <div>
       <label>
-        Upload image or generic search keyword
-        {backgroundImage && ' · click the thumbnail to change image'}
+        {mode === 'image'
+          ? `Reference image & keyword${backgroundImage ? ' · click the thumbnail to change image' : ''}`
+          : 'Lookup keyword'}
       </label>
       <div className="search-action-bar">
-        <div 
-          className="upload-zone-btn" 
-          style= {{
-            backgroundImage: backgroundImage ? `url(${backgroundImage})` : 'none',
-            backgroundSize: 'cover',
-            backgroundPosition: 'center'
-          }}
-        >
-          { backgroundImage ? <span style={{ fontSize: '18px' }}>↩️</span> 
-                  : <span style={{ fontSize: '18px' }}>📸</span> }
-          <input
-            type="file"
-            accept="image/*"
-            disabled={analyzing}
-            title={backgroundImage ? 'Change image' : 'Upload image'}
-            aria-label={backgroundImage ? 'Change image' : 'Upload image'}
-            onChange={handleImageUpload}
-          />
-        </div>
+        {mode === 'image' && (
+          <div
+            className="upload-zone-btn"
+            style={{
+              backgroundImage: backgroundImage ? `url(${backgroundImage})` : 'none',
+              backgroundSize: 'cover',
+              backgroundPosition: 'center'
+            }}
+          >
+            { backgroundImage ? <span style={{ fontSize: '18px' }}>↩️</span>
+                    : <span style={{ fontSize: '18px' }}>📸</span> }
+            <input
+              type="file"
+              accept="image/*"
+              disabled={analyzing}
+              title={backgroundImage ? 'Change image' : 'Upload image'}
+              aria-label={backgroundImage ? 'Change image' : 'Upload image'}
+              onChange={handleImageUpload}
+            />
+          </div>
+        )}
         <div className="keyword-wrapper">
           <input
             type="text"

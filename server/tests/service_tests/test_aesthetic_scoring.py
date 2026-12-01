@@ -240,9 +240,9 @@ def test_rerank_integration_aesthetic_only(monkeypatch):
         SearchItem(title="a", url="formal", image_url="a.jpg", embedding=[0.0, 1.0], clip_embedding=[0.8, 0.6], similarity_score=0.5),
         SearchItem(title="b", url="casual", image_url="b.jpg", embedding=[0.0, 1.0], clip_embedding=[-0.8, 0.6], similarity_score=0.5),
     ]
-    monkeypatch.setattr(rerank_module, "get_embedding_by_upload_id", lambda upload_id: [0.0, 1.0])
+    monkeypatch.setattr(rerank_module, "visual_anchor", lambda upload_id, batch: np.array([[0.0, 1.0]]))
     history = [RerankFeedback(item_url="formal", feedback_type="MORE", aesthetic="formal")]
-    reranked = rerank_module.rerank(items, history, upload_id=1)
+    reranked = rerank_module.rerank(items, history, query_id=7, upload_id=1)
     assert reranked[0].url == "formal"
 
 
@@ -255,10 +255,13 @@ def test_aesthetic_events_do_not_feed_the_visual_lane(monkeypatch):
         return np.array([[1.0, 0.0]])
 
     monkeypatch.setattr(rerank_module, "build_intent_vector", fake_intent)
-    monkeypatch.setattr(rerank_module, "get_embedding_by_upload_id", lambda upload_id: [1.0, 0.0])
+    monkeypatch.setattr(rerank_module, "visual_anchor", lambda upload_id, batch: np.array([[1.0, 0.0]]))
     items = _pool()
     rerank_module.rerank(
-        items, [RerankFeedback(item_url="x", feedback_type="MORE", aesthetic="formal")], upload_id=1
+        items,
+        [RerankFeedback(item_url="x", feedback_type="MORE", aesthetic="formal")],
+        query_id=7,
+        upload_id=1,
     )
     assert captured["image_fb"] == []
 

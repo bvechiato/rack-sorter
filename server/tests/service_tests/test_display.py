@@ -38,7 +38,11 @@ def test_rerank_display_keeps_local_order():
     assert [item.url for item in visible] == [f"u{n}" for n in range(24)]
 
 
-def test_keyword_results_are_not_capped():
-    items = [_item(n) for n in range(20)]
+def test_keyword_results_are_capped_in_scrape_order():
+    # Vinted scores run the opposite way: a native re-sort would change the window.
+    items = [_item(n, score=float(30 - n)) for n in range(30)]
 
-    assert len(display_items(items, "search_text=blue+dress")) == 20
+    visible = display_items(items, "search_text=blue+dress", order_by_vinted=False)
+
+    assert len(visible) == DISPLAY_LIMIT == 24
+    assert [item.url for item in visible] == [f"u{n}" for n in range(24)]

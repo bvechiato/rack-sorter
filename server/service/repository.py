@@ -21,9 +21,14 @@ def get_upload_bytes_by_id(upload_id: int) -> bytes:
         return file.read()
 
 
+def get_results_by_query_id(query_id: int) -> list[dict]:
+    logger.info("Loading results for query %s", query_id)
+    return get_items_by_query_id(query_id)
+
+
 def get_results_by_upload_id(upload_id: int) -> list[dict]:
     query_dto = get_query_by_upload_id(upload_id)
 
     query_id = query_dto.id
     logger.info(f"Resolving upload {upload_id} -> query {query_id}")
-    return get_items_by_query_id(query_id)
+    return get_results_by_query_id(query_id)

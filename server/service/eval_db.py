@@ -30,6 +30,7 @@ def save_query_to_db(upload_id, keyword, query_params, items):
         sanitized.append(itm)
 
     insert_search_items(query_id, sanitized)
+    return query_id
 
 
 def _as_float_list(vector):

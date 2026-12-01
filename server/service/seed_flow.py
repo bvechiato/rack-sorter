@@ -32,17 +32,19 @@ def prepare_native_seed(upload_id: int, image_bytes: bytes, content_type: str) -
         )
 
 
-def build_ranked_pool(request) -> tuple[list[SearchItem], str]:
+def build_ranked_pool(request, keyword_mode: bool = False) -> tuple[list[SearchItem], str]:
     """Fetch candidates from the selected seed source and rank them locally."""
     with timed(logger, "seed total"):
         with timed(logger, "seed candidates"):
-            items, query_params = _fetch_candidates(request)
-        ranked = process_and_rank_pool(items, request.uploadId)
+            items, query_params = _fetch_candidates(request, keyword_mode)
+        ranked = process_and_rank_pool(
+            items, upload_id=getattr(request, "uploadId", None), keyword_mode=keyword_mode
+        )
     return ranked, query_params
 
 
-def _fetch_candidates(request) -> tuple[set[SearchItem], str]:
-    if get_seed_mode() == "native":
+def _fetch_candidates(request, keyword_mode: bool = False) -> tuple[list[SearchItem], str]:
+    if get_seed_mode() == "native" and not keyword_mode:
         try:
             image_id = get_search_by_image_id(request.uploadId)
             if image_id:
@@ -50,7 +52,7 @@ def _fetch_candidates(request) -> tuple[set[SearchItem], str]:
                 filters = build_query_params(request, include_keyword=False)
                 if filters:
                     native_params = f"{native_params}&{filters}"
-                return fetch_image_search_page(native_params).items, native_params
+                return list(fetch_image_search_page(native_params).items), native_params
         except Exception as exc:
             logger.warning(
                 "Native image seeding failed for upload %s: %s; falling back to keyword scraper",

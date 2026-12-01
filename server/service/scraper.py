@@ -51,10 +51,11 @@ def build_query_params(request, include_keyword: bool = True) -> str:
     return "&".join(params)
 
 
-def scrape_vinted_pool(query_params: str) -> set[SearchItem]:
-    """Deprecated fallback: scrape keyword-filtered catalog HTML.
+def scrape_vinted_pool(query_params: str) -> list[SearchItem]:
+    """Scrape keyword-filtered catalog HTML, preserving Vinted's parse order.
 
-    Kept working unchanged for ``RS_SEED_MODE=keyword`` and when native seeding fails.
+    Kept working for ``RS_SEED_MODE=keyword``, native seeding failures and keyword-only
+    searches. A list (with a set only for dedupe) makes the first-24 window deterministic.
     """
 
     url = f"https://www.vinted.co.uk/catalog?&{query_params}"
@@ -75,8 +76,8 @@ def scrape_vinted_pool(query_params: str) -> set[SearchItem]:
             raise HTTPException(status_code=502, detail="Vinted protection wall blocked request")
 
         soup = BeautifulSoup(response.text, "html.parser")
-        items_pool = set()
-        seen_urls = set()
+        items_pool: list[SearchItem] = []
+        seen_urls: set[str] = set()
 
         for item_div in soup.find_all("div", class_=re.compile(r"feed-grid__item|item-box")):
             img_tag = item_div.find("img")
@@ -94,7 +95,7 @@ def scrape_vinted_pool(query_params: str) -> set[SearchItem]:
                         continue
 
                     seen_urls.add(full_href)
-                    items_pool.add(SearchItem(title=title, url=full_href, image_url=img_url))
+                    items_pool.append(SearchItem(title=title, url=full_href, image_url=img_url))
             if len(items_pool) >= 150:
                 break
 

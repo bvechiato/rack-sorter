@@ -15,13 +15,18 @@ export interface SearchState {
   status: SearchStatus;
   traitPicks: Record<string, TraitPicks>;
   aesthetics: string[];
-  /** Upload the aesthetic list belongs to; a different upload starts a clean list. */
-  aestheticsUploadId: number | null;
+  /** Query the aesthetic list belongs to; a new search starts a clean list. */
+  aestheticsQueryId: number | null;
+  /** The query every feedback, undo and profile request is scoped to. */
+  queryId: number | null;
+  /** Photo anchor for this session; null for keyword searches. */
+  uploadId: number | null;
   feedbacksSinceFetch: number;
   lastFeedback: LastFeedback | null;
   undoStage: UndoStage;
   traitProfile: TraitProfile | null;
   profileError: string | null;
+  profileLoading: boolean;
 }
 
 export const initialSearchState: SearchState = {
@@ -29,17 +34,20 @@ export const initialSearchState: SearchState = {
   status: { kind: 'idle' },
   traitPicks: {},
   aesthetics: [],
-  aestheticsUploadId: null,
+  aestheticsQueryId: null,
+  queryId: null,
+  uploadId: null,
   feedbacksSinceFetch: 0,
   lastFeedback: null,
   undoStage: 'hidden',
   traitProfile: null,
   profileError: null,
+  profileLoading: false,
 };
 
 export type SearchAction =
   | { type: 'SCRAPE_START' }
-  | { type: 'SCRAPE_SUCCESS'; pool: Item[]; uploadId: number }
+  | { type: 'SCRAPE_SUCCESS'; pool: Item[]; queryId: number; uploadId: number | null }
   | { type: 'RERANK_START'; fetchMore: boolean }
   | { type: 'VISUAL_FEEDBACK_SUCCESS'; pool: Item[]; eventsCount: number; fetchMore: boolean }
   | {
@@ -68,15 +76,15 @@ export type SearchAction =
       active: boolean;
     }
   | { type: 'REQUEST_FAILED' }
-  | { type: 'LAST_FEEDBACK_RECEIVED'; event: LastFeedback | null }
+  | { type: 'LAST_FEEDBACK_RECEIVED'; event: LastFeedback | null; queryId: number }
   | { type: 'UNDO_REQUEST' }
   | { type: 'UNDO_CANCEL' }
-  | { type: 'UNDO_START' }
-  | { type: 'UNDO_SUCCESS'; pool: Item[] }
-  | { type: 'UNDO_ERROR' }
+  | { type: 'UNDO_START'; queryId: number }
+  | { type: 'UNDO_SUCCESS'; pool: Item[]; queryId: number }
+  | { type: 'UNDO_ERROR'; queryId: number }
   | { type: 'PROFILE_LOAD_START' }
-  | { type: 'PROFILE_LOAD_SUCCESS'; profile: TraitProfile }
-  | { type: 'PROFILE_LOAD_ERROR'; message: string };
+  | { type: 'PROFILE_LOAD_SUCCESS'; profile: TraitProfile; queryId: number }
+  | { type: 'PROFILE_LOAD_ERROR'; message: string; queryId: number };
 
 /** Aesthetic phrases are removed by their StyleStrip chip, never by the undo bar. */
 function isUndoable(event: LastFeedback | null): boolean {
@@ -115,9 +123,10 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
         products: action.pool || [],
         status: { kind: 'idle' },
         traitPicks: {},
-        aesthetics:
-          state.aestheticsUploadId !== action.uploadId ? [] : state.aesthetics,
-        aestheticsUploadId: action.uploadId,
+        aesthetics: [],
+        aestheticsQueryId: action.queryId,
+        queryId: action.queryId,
+        uploadId: action.uploadId,
         feedbacksSinceFetch: 0,
         lastFeedback: null,
         undoStage: 'hidden',
@@ -160,6 +169,7 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
       return { ...state, status: { kind: 'idle' } };
 
     case 'LAST_FEEDBACK_RECEIVED':
+      if (state.queryId !== action.queryId) return state;
       return {
         ...state,
         lastFeedback: action.event,
@@ -189,9 +199,11 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
     // Only the undo stage tracks the in-flight operation; `status` stays idle so cards
     // remain interactive, matching the pre-refactor behaviour.
     case 'UNDO_START':
+      if (state.queryId !== action.queryId) return state;
       return { ...state, undoStage: 'undoing' };
 
     case 'UNDO_SUCCESS':
+      if (state.queryId !== action.queryId) return state;
       // The just-undone event is still in state; hide now, then LAST_FEEDBACK_RECEIVED
       // promotes the bar to the next-most-recent event, or leaves it hidden.
       return {
@@ -203,18 +215,21 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
 
     // Never resurrect a confirmation the user cancelled while undo was in flight.
     case 'UNDO_ERROR':
+      if (state.queryId !== action.queryId) return state;
       return state.undoStage === 'undoing'
         ? { ...state, undoStage: 'confirming' }
         : state;
 
     case 'PROFILE_LOAD_START':
-      return { ...state, profileError: null };
+      return { ...state, profileError: null, profileLoading: true };
 
     case 'PROFILE_LOAD_SUCCESS':
-      return { ...state, traitProfile: action.profile };
+      if (state.queryId !== action.queryId) return state;
+      return { ...state, traitProfile: action.profile, profileLoading: false };
 
     case 'PROFILE_LOAD_ERROR':
-      return { ...state, profileError: action.message };
+      if (state.queryId !== action.queryId) return state;
+      return { ...state, profileError: action.message, profileLoading: false };
 
     default:
       return state;
@@ -232,6 +247,10 @@ export const selectFetchingMore = (state: SearchState): boolean =>
 
 export const selectUndoing = (state: SearchState): boolean =>
   state.undoStage === 'undoing';
+
+/** Any in-flight I/O bound to this session; tabs stay put until it settles. */
+export const selectBusy = (state: SearchState): boolean =>
+  selectLoading(state) || selectUndoing(state) || state.profileLoading;
 
 /** Human-readable label for the undo bar, derived from server feedback + current pool. */
 export function selectUndoPreview(state: SearchState): string | null {

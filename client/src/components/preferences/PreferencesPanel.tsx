@@ -146,7 +146,7 @@ const PreferencesPanel: React.FC<Props> = ({
               onClick={onScrape} 
               style={{ background: '#00d2ff', color: '#000', fontWeight: 600, border: 'none', borderRadius: '6px', padding: '10px 20px', fontSize: '13px', cursor: 'pointer', width: 'auto' }}
             >
-              Apply Filters & Scrape
+              Apply filters & search
             </button>
           </div>
         </div>

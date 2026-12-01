@@ -24,8 +24,9 @@ import {
   type SearchAction,
 } from './search';
 import { initialUIState, uiReducer, type UIAction } from './ui';
-import { readPersistedFilters, writePersistedFilters } from './persistence';
+import { readPersistedFilters, writePersistedFilters, writePersistedSearch } from './persistence';
 import type { Command } from './commands';
+import type { SearchMode } from './mode';
 
 /**
  * The single source of truth. Slices are pure reducers; `appReducer` also owns the
@@ -36,19 +37,24 @@ export interface AppState {
   analysis: ReturnType<typeof analysisReducer>;
   filters: ReturnType<typeof filtersReducer>;
   search: ReturnType<typeof searchReducer>;
+  /** The inactive mode's session, restored when its tab is selected again. */
+  savedSearches: Partial<Record<SearchMode, ReturnType<typeof searchReducer>>>;
   ui: ReturnType<typeof uiReducer>;
 }
 
 export type AppAction = AnalysisAction | FiltersAction | SearchAction | UIAction;
 
 export function createInitialState(): AppState {
+  const persisted = readPersistedFilters();
   return {
-    analysis: initialAnalysisState,
-    filters: filtersReducer(initialFiltersState, {
-      type: 'HYDRATE',
-      payload: readPersistedFilters(),
-    }),
+    analysis: {
+      ...initialAnalysisState,
+      mode: persisted.mode ?? 'image',
+      confirmedKeyword: persisted.keyword ?? '',
+    },
+    filters: filtersReducer(initialFiltersState, { type: 'HYDRATE', payload: persisted }),
     search: initialSearchState,
+    savedSearches: {},
     ui: initialUIState,
   };
 }
@@ -69,6 +75,34 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     return state;
   }
 
+  // Tabs swap sessions without clearing either one. An in-flight upload lands in the
+  // analysis slice only, so a late UPLOAD_SUCCESS cannot attach a photo to a keyword
+  // session that was active during analysis.
+  if (action.type === 'MODE_CHANGED' && analysis.mode !== state.analysis.mode) {
+    return {
+      ...state,
+      analysis,
+      savedSearches: { ...state.savedSearches, [state.analysis.mode]: state.search },
+      search: state.savedSearches[analysis.mode] ?? initialSearchState,
+    };
+  }
+
+  // An analysis that finishes while keyword mode is active must not rewrite the typed
+  // keyword or filters. Keep the upload id for the image session, discard the rest.
+  if (action.type === 'UPLOAD_SUCCESS' && state.analysis.mode === 'keyword') {
+    return {
+      ...state,
+      analysis: {
+        ...analysis,
+        confirmedKeyword: state.analysis.confirmedKeyword,
+        suggestedKeywords: state.analysis.suggestedKeywords,
+        showSuggestions: false,
+      },
+      search,
+      ui: state.ui,
+    };
+  }
+
   // One upload result fans out to several slices. Keeping this here means a component
   // never has to watch another slice's state to keep its own in step.
   if (action.type === 'UPLOAD_SUCCESS') {
@@ -82,13 +116,14 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         { type: 'SEED_COLOURS', values: analysis.suggestedColours },
       ),
       search,
+      savedSearches: state.savedSearches,
       ui: ui.preferencesOpen
         ? ui
         : uiReducer(ui, { type: 'SET_PREFERENCES_OPEN', value: true }),
     };
   }
 
-  return { analysis, filters, search, ui };
+  return { analysis, filters, search, savedSearches: state.savedSearches, ui };
 }
 
 export interface Store {
@@ -116,6 +151,10 @@ export function StateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     writePersistedFilters(state.filters);
   }, [state.filters]);
+
+  useEffect(() => {
+    writePersistedSearch(state.analysis.mode, state.analysis.confirmedKeyword);
+  }, [state.analysis.mode, state.analysis.confirmedKeyword]);
 
   const value = useMemo<Store>(
     () => ({ state, dispatch, execute }),
