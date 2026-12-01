@@ -71,16 +71,16 @@ export function search(): Command {
     const keyword = state.analysis.confirmedKeyword;
     const uploadId = state.analysis.uploadId;
     const filters = state.filters;
+    // No mode toggle: search type is inferred from what the user did. A chosen photo => image search, otherwise keyword.
+    const mode = uploadId ? 'image' : 'keyword';
 
     if (!keyword.trim()) throw new Error('Please provide or parse a lookup keyword first.');
-    if (state.analysis.mode === 'image' && !uploadId) {
-      throw new Error('Upload an image before searching in image mode.');
-    }
     const price = Number(filters.maxPrice);
     if (filters.maxPrice !== '' && (!Number.isFinite(price) || price < 0)) {
       throw new Error('Enter a valid non-negative price cap.');
     }
 
+    dispatch({ type: 'MODE_CHANGED', value: mode });
     dispatch({ type: 'SCRAPE_START' });
     try {
       const common = {
@@ -91,7 +91,7 @@ export function search(): Command {
         maxPrice: String(filters.maxPrice),
         selectedConditions: filters.selectedConditions.join(','),
       };
-      const poolData = state.analysis.mode === 'keyword'
+      const poolData = mode === 'keyword'
         ? await searchKeyword(common)
         : await fetchInitial({ ...common, uploadId: uploadId as number });
       console.log(`[INFO] Sending scrape request with filters: ${JSON.stringify(common)}`);
@@ -99,7 +99,7 @@ export function search(): Command {
         type: 'SCRAPE_SUCCESS',
         pool: poolData.pool || [],
         queryId: poolData.query_id,
-        uploadId: state.analysis.mode === 'keyword' ? null : uploadId,
+        uploadId: mode === 'keyword' ? null : uploadId,
       });
       await fetchLastFeedback({ queryId: poolData.query_id, uploadId })({ dispatch });
     } catch (err) {

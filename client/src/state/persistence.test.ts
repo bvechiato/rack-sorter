@@ -25,7 +25,7 @@ describe('filter persistence', () => {
     ).toEqual(['rs_condition_id', 'rs_max_price', 'rs_size_id']);
   });
 
-  it('reads back filters together with mode and keyword', () => {
+  it('reads back filters together with keyword', () => {
     localStorage.setItem('rs_size_id', JSON.stringify(['S']));
     localStorage.setItem('rs_max_price', '75');
     localStorage.setItem('rs_search_mode', 'keyword');
@@ -34,7 +34,6 @@ describe('filter persistence', () => {
     expect(readPersistedFilters()).toEqual({
       selectedSizes: ['S'],
       maxPrice: '75',
-      mode: 'keyword',
       keyword: 'boho',
     });
   });
@@ -49,21 +48,21 @@ describe('filter persistence', () => {
 });
 
 describe('search persistence', () => {
-  it('writes the mode and keyword without touching filters', () => {
-    writePersistedSearch('keyword', 'striped');
+  it('writes the keyword without touching filters or a saved mode', () => {
+    writePersistedSearch('striped');
 
-    expect(localStorage.getItem('rs_search_mode')).toBe('keyword');
+    expect(localStorage.getItem('rs_search_mode')).toBeNull();
     expect(localStorage.getItem('rs_keyword')).toBe('striped');
     expect(localStorage.getItem('rs_size_id')).toBeNull();
     expect(localStorage.getItem('rs_max_price')).toBeNull();
   });
 
   it('never rehydrates a query or upload session from storage', () => {
-    writePersistedSearch('keyword', 'boho');
+    writePersistedSearch('boho');
     localStorage.setItem('rs_query_id', '9');
     localStorage.setItem('rs_upload_id', '3');
     localStorage.setItem('rs_products', '[{"url":"u1"}]');
 
-    expect(readPersistedFilters()).toEqual({ mode: 'keyword', keyword: 'boho' });
+    expect(readPersistedFilters()).toEqual({ keyword: 'boho' });
   });
 });

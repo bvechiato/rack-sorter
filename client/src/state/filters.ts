@@ -30,7 +30,8 @@ export type FiltersAction =
   | { type: 'TOGGLE_COLOUR'; value: string }
   | { type: 'TOGGLE_CONDITION'; value: string }
   | { type: 'SEED_CATEGORY'; value: string | null }
-  | { type: 'SEED_COLOURS'; values: string[] };
+  | { type: 'SEED_COLOURS'; values: string[] }
+  | { type: 'CLEAR_FILTERS' };
 
 export function filtersReducer(state: FiltersState, action: FiltersAction): FiltersState {
   switch (action.type) {
@@ -81,6 +82,9 @@ export function filtersReducer(state: FiltersState, action: FiltersAction): Filt
     case 'SEED_COLOURS':
       if (state.coloursTouched) return state;
       return { ...state, selectedColors: action.values };
+
+    case 'CLEAR_FILTERS':
+      return { ...initialFiltersState };
 
     default:
       return state;

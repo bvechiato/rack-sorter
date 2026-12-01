@@ -34,7 +34,7 @@ const SearchActionBar: React.FC<Props> = ({ mode, confirmedKeyword, setConfirmed
           : 'Lookup keyword'}
       </label>
       <div className="search-action-bar">
-        {mode === 'image' && (
+        {(
           <div
             className="upload-zone-btn"
             style={{

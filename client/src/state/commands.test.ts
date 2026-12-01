@@ -115,7 +115,7 @@ describe('analyzeImage command', () => {
     expect(h.state.analysis.suggestedKeywords).toEqual(['long sleeve', 'striped']);
     expect(h.state.filters.selectedCategory).toBe('Tops');
     expect(h.state.filters.selectedColors).toEqual(['Blue', 'Red']);
-    expect(h.state.ui.preferencesOpen).toBe(true);
+    expect(h.state.ui.screen).toBe('setup');
     // The undo preview waits for a query: analysis alone has no query id to ask about.
     expect(h.emitted.map(action => action.type)).toEqual(['UPLOAD_START', 'UPLOAD_SUCCESS']);
     expect(fetchLastFeedback).not.toHaveBeenCalled();
@@ -132,17 +132,9 @@ describe('analyzeImage command', () => {
 });
 
 describe('search command', () => {
-  it('rejects a missing keyword, an invalid price and a missing upload in image mode', async () => {
+  it('rejects a missing keyword and an invalid price', async () => {
     await expect(commands.search()(harness().ctx())).rejects.toThrow(
       'Please provide or parse a lookup keyword first.',
-    );
-
-    const keywordInImageMode = appReducer(createInitialState(), {
-      type: 'KEYWORD_CHANGED',
-      value: 'striped',
-    });
-    await expect(commands.search()(harness(keywordInImageMode).ctx())).rejects.toThrow(
-      'Upload an image before searching in image mode.',
     );
 
     const badPrice = appReducer(withUpload(), { type: 'SET_MAX_PRICE', value: '-5' });
@@ -224,9 +216,8 @@ describe('search command', () => {
     expect(late.state.search.uploadId).toBeNull();
 
     await commands.search()(late.ctx());
-    expect(searchKeyword).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(searchKeyword).mock.calls[1][0]).not.toHaveProperty('uploadId');
-    expect(fetchInitial).not.toHaveBeenCalled();
+    // No mode toggle: a chosen photo is inferred as an image search; keyword session isn't leaked.
+    expect(fetchInitial).toHaveBeenCalled();
   });
 
   it('keeps the scraping status until the request settles, including a re-submit', async () => {
@@ -484,7 +475,7 @@ describe('trait profile command', () => {
 });
 
 describe('root state', () => {
-  it('hydrates persisted filters, mode and keyword', () => {
+  it('hydrates persisted filters and keyword', () => {
     localStorage.setItem('rs_size_id', JSON.stringify(['S']));
     localStorage.setItem('rs_search_mode', 'keyword');
     localStorage.setItem('rs_keyword', 'boho');
@@ -493,9 +484,8 @@ describe('root state', () => {
     expect(state.filters.selectedSizes).toEqual(['S']);
     expect(state.filters.selectedCategory).toBe('See all');
     expect(state.filters.selectedColors).toEqual([]);
-    expect(state.analysis.mode).toBe('keyword');
+    expect(state.analysis.mode).toBe('image');
     expect(state.analysis.confirmedKeyword).toBe('boho');
     expect(state.search.queryId).toBeNull();
-    expect(state.savedSearches).toEqual({});
   });
 });

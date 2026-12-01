@@ -26,19 +26,17 @@ import {
 import { initialUIState, uiReducer, type UIAction } from './ui';
 import { readPersistedFilters, writePersistedFilters, writePersistedSearch } from './persistence';
 import type { Command } from './commands';
-import type { SearchMode } from './mode';
 
 /**
  * The single source of truth. Slices are pure reducers; `appReducer` also owns the
- * transitions that cross slices (analysis seeding filters and opening the panel), so
- * coordination lives in state, not in React effects scattered across components.
+ * transitions that cross slices (analysis seeding filters and moving the staged
+ * wizard), so coordination lives in state, not in React effects scattered across
+ * components.
  */
 export interface AppState {
   analysis: ReturnType<typeof analysisReducer>;
   filters: ReturnType<typeof filtersReducer>;
   search: ReturnType<typeof searchReducer>;
-  /** The inactive mode's session, restored when its tab is selected again. */
-  savedSearches: Partial<Record<SearchMode, ReturnType<typeof searchReducer>>>;
   ui: ReturnType<typeof uiReducer>;
 }
 
@@ -49,12 +47,11 @@ export function createInitialState(): AppState {
   return {
     analysis: {
       ...initialAnalysisState,
-      mode: persisted.mode ?? 'image',
+      mode: 'image',
       confirmedKeyword: persisted.keyword ?? '',
     },
     filters: filtersReducer(initialFiltersState, { type: 'HYDRATE', payload: persisted }),
     search: initialSearchState,
-    savedSearches: {},
     ui: initialUIState,
   };
 }
@@ -66,6 +63,13 @@ export function appReducer(state: AppState, action: AppAction): AppState {
   const filters = filtersReducer(state.filters, action as FiltersAction);
   const search = searchReducer(state.search, action as SearchAction);
   const ui = uiReducer(state.ui, action as UIAction);
+
+  // "Back to results" from setup is non-destructive: the last search is still in the
+  // search slice, so just move the wizard back to it (or its empty state).
+  if (action.type === 'BACK_TO_RESULTS') {
+    return { ...state, ui: { ...ui, screen: search.products.length > 0 ? 'results' : 'empty', traitSheetUrl: null } };
+  }
+
   if (
     analysis === state.analysis &&
     filters === state.filters &&
@@ -75,19 +79,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     return state;
   }
 
-  // Tabs swap sessions without clearing either one. An in-flight upload lands in the
-  // analysis slice only, so a late UPLOAD_SUCCESS cannot attach a photo to a keyword
-  // session that was active during analysis.
-  if (action.type === 'MODE_CHANGED' && analysis.mode !== state.analysis.mode) {
-    return {
-      ...state,
-      analysis,
-      savedSearches: { ...state.savedSearches, [state.analysis.mode]: state.search },
-      search: state.savedSearches[analysis.mode] ?? initialSearchState,
-    };
-  }
-
-  // An analysis that finishes while keyword mode is active must not rewrite the typed
+  // An analysis that finishes while a keyword search is active must not rewrite the typed
   // keyword or filters. Keep the upload id for the image session, discard the rest.
   if (action.type === 'UPLOAD_SUCCESS' && state.analysis.mode === 'keyword') {
     return {
@@ -116,14 +108,29 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         { type: 'SEED_COLOURS', values: analysis.suggestedColours },
       ),
       search,
-      savedSearches: state.savedSearches,
-      ui: ui.preferencesOpen
-        ? ui
-        : uiReducer(ui, { type: 'SET_PREFERENCES_OPEN', value: true }),
+      ui,
     };
   }
 
-  return { analysis, filters, search, savedSearches: state.savedSearches, ui };
+  // Loading happens on the results screen, not under setup; failed scrapes return to setup.
+  if (action.type === 'SCRAPE_START') {
+    return { ...state, analysis, filters, search, ui: { ...ui, screen: 'loading', traitSheetUrl: null } };
+  }
+  if (action.type === 'REQUEST_FAILED') {
+    return { ...state, analysis, filters, search, ui: { ...ui, screen: 'setup', traitSheetUrl: null } };
+  }
+
+  // A finished scrape moves the staged wizard; an empty pool gets its own screen.
+  if (action.type === 'SCRAPE_SUCCESS') {
+    return {
+      analysis,
+      filters,
+      search,
+      ui: { ...ui, screen: search.products.length > 0 ? 'results' : 'empty', traitSheetUrl: null },
+    };
+  }
+
+  return { analysis, filters, search, ui };
 }
 
 export interface Store {
@@ -153,8 +160,8 @@ export function StateProvider({ children }: { children: ReactNode }) {
   }, [state.filters]);
 
   useEffect(() => {
-    writePersistedSearch(state.analysis.mode, state.analysis.confirmedKeyword);
-  }, [state.analysis.mode, state.analysis.confirmedKeyword]);
+    writePersistedSearch(state.analysis.confirmedKeyword);
+  }, [state.analysis.confirmedKeyword]);
 
   const value = useMemo<Store>(
     () => ({ state, dispatch, execute }),

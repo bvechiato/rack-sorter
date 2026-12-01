@@ -15,7 +15,7 @@ function Probe({ onReady }: { onReady: (api: Api) => void }) {
   return null;
 }
 
-describe('App mode tabs', () => {
+describe('App staged wizard (no mode tabs)', () => {
   let container: HTMLDivElement;
   let root: Root;
   let api: Api;
@@ -41,47 +41,22 @@ describe('App mode tabs', () => {
     container.remove();
   });
 
-  const tabs = () => Array.from(container.querySelectorAll('[role="tab"]')) as HTMLButtonElement[];
-
-  it('locks both tabs during undo until a stamp from the active query settles it', () => {
-    act(() => {
-      api.dispatch({ type: 'SCRAPE_SUCCESS', pool: [], queryId: 5, uploadId: null });
-      api.dispatch({ type: 'UNDO_START', queryId: 5 });
-    });
-    expect(tabs().every(tab => tab.disabled)).toBe(true);
-
-    // A late response from another session must not unlock these tabs.
-    act(() => api.dispatch({ type: 'UNDO_SUCCESS', pool: [], queryId: 99 }));
-    expect(tabs().every(tab => tab.disabled)).toBe(true);
-
-    act(() => api.dispatch({ type: 'UNDO_SUCCESS', pool: [], queryId: 5 }));
-    expect(tabs().every(tab => tab.disabled)).toBe(false);
+  it('has no mode tabs; starts on setup; renders no results yet', () => {
+    expect(container.querySelectorAll('[role="tab"]').length).toBe(0);
+    expect(container.querySelector('.setup-screen')).not.toBeNull();
+    expect(container.querySelector('.apply-filters')).not.toBeNull();
   });
 
-  it('locks both tabs during a profile load and unlocks them on the matching response', () => {
-    act(() => {
-      api.dispatch({ type: 'SCRAPE_SUCCESS', pool: [], queryId: 5, uploadId: null });
-      api.dispatch({ type: 'PROFILE_LOAD_START' });
-    });
-    expect(tabs().every(tab => tab.disabled)).toBe(true);
-
-    act(() => api.dispatch({
-      type: 'PROFILE_LOAD_SUCCESS', profile: { axes: [] } as any, queryId: 99,
-    }));
-    expect(tabs().every(tab => tab.disabled)).toBe(true);
-
-    act(() => api.dispatch({
-      type: 'PROFILE_LOAD_SUCCESS', profile: { axes: [] } as any, queryId: 5,
-    }));
-    expect(tabs().every(tab => tab.disabled)).toBe(false);
-  });
-
-  it('switches the selected tab when the idle user picks the other mode', () => {
-    const [image, keyword] = tabs();
-    expect(image.getAttribute('aria-selected')).toBe('true');
-
-    act(() => keyword.click());
-    expect(api.state.analysis.mode).toBe('keyword');
-    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
+  it('moves to results on scrape, to setup on Edit, and back without re-searching', () => {
+    act(() => api.dispatch({ type: 'SCRAPE_SUCCESS', pool: [], queryId: 5, uploadId: null }));
+    expect(api.state.ui.screen).toBe('empty');
+    const edit = container.querySelector('.results-edit') as HTMLButtonElement | null;
+    if (edit) act(() => edit.click());
+    expect(api.state.ui.screen).toBe('setup');
+    const back = container.querySelector('.setup-back') as HTMLButtonElement | null;
+    expect(back).not.toBeNull();
+    if (back) act(() => back.click());
+    expect(api.state.ui.screen).toBe('empty');
+    expect(api.state.search.queryId).toBe(5);
   });
 });

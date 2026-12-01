@@ -1,18 +1,21 @@
+export type Screen = 'setup' | 'loading' | 'results' | 'empty';
+
 export interface UIState {
-  preferencesOpen: boolean;
+  /** Staged wizard screen; filters are always open on setup. */
+  screen: Screen;
   traitSheetUrl: string | null;
   errorMessage: string | null;
 }
 
 export const initialUIState: UIState = {
-  preferencesOpen: false,
+  screen: 'setup',
   traitSheetUrl: null,
   errorMessage: null,
 };
 
 export type UIAction =
-  | { type: 'TOGGLE_PREFERENCES' }
-  | { type: 'SET_PREFERENCES_OPEN'; value: boolean }
+  | { type: 'EDIT_SEARCH' }
+  | { type: 'BACK_TO_RESULTS' }
   | { type: 'OPEN_TRAIT_SHEET'; itemUrl: string }
   | { type: 'CLOSE_TRAIT_SHEET' }
   | { type: 'SHOW_ERROR'; message: string }
@@ -20,10 +23,8 @@ export type UIAction =
 
 export function uiReducer(state: UIState, action: UIAction): UIState {
   switch (action.type) {
-    case 'TOGGLE_PREFERENCES':
-      return { ...state, preferencesOpen: !state.preferencesOpen };
-    case 'SET_PREFERENCES_OPEN':
-      return { ...state, preferencesOpen: action.value };
+    case 'EDIT_SEARCH':
+      return { ...state, screen: 'setup', traitSheetUrl: null };
     case 'OPEN_TRAIT_SHEET':
       return { ...state, traitSheetUrl: action.itemUrl };
     case 'CLOSE_TRAIT_SHEET':

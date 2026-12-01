@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import * as commands from './commands';
 import { useStore } from './store';
-import type { SearchMode } from './mode';
 import type { TraitPicks } from './types';
 
 /**
@@ -13,7 +12,6 @@ export function useActions() {
 
   return useMemo(
     () => ({
-      setMode: (value: SearchMode) => dispatch({ type: 'MODE_CHANGED', value }),
       setConfirmedKeyword: (value: string) => dispatch({ type: 'KEYWORD_CHANGED', value }),
       selectKeyword: (value: string) => dispatch({ type: 'KEYWORD_SELECTED', value }),
       analyzeImage: (file: File | null) => execute(commands.analyzeImage(file)),
@@ -24,13 +22,15 @@ export function useActions() {
       toggleColour: (value: string) => dispatch({ type: 'TOGGLE_COLOUR', value }),
       toggleCondition: (value: string) => dispatch({ type: 'TOGGLE_CONDITION', value }),
 
-      togglePreferences: () => dispatch({ type: 'TOGGLE_PREFERENCES' }),
       openTraitSheet: (itemUrl: string) => execute(commands.openTraitSheet(itemUrl)),
       closeTraitSheet: () => dispatch({ type: 'CLOSE_TRAIT_SHEET' }),
       showError: (message: string) => dispatch({ type: 'SHOW_ERROR', message }),
       clearError: () => dispatch({ type: 'CLEAR_ERROR' }),
 
       search: () => execute(commands.search()),
+      editSearch: () => dispatch({ type: 'EDIT_SEARCH' }),
+      backToResults: () => dispatch({ type: 'BACK_TO_RESULTS' }),
+      clearFilters: () => dispatch({ type: 'CLEAR_FILTERS' }),
       submitFeedback: (itemUrl: string, feedbackType: 'MORE' | 'LESS') =>
         execute(commands.rerank(itemUrl, feedbackType)),
       applyTraitPicks: (itemUrl: string, picks: TraitPicks) =>

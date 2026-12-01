@@ -43,8 +43,8 @@ export type AnalysisAction =
 export function analysisReducer(state: AnalysisState, action: AnalysisAction): AnalysisState {
   switch (action.type) {
     case 'MODE_CHANGED':
-      // The upload belongs to the image flow. Switching tabs never discards it; the
-      // keyword flow carries its own session and cannot consume it.
+      // Search type is inferred at search time (a chosen photo => image, otherwise
+      // keyword); this just records the inferred mode. The upload id is kept.
       if (action.value === state.mode) return state;
       return { ...state, mode: action.value };
 
