@@ -67,11 +67,10 @@ describe('SearchActionBar', () => {
     expect(label).toContain('Reference image & keyword');
   });
 
-  it('hides the upload tile and file input but keeps the keyword input in keyword mode', () => {
-    const { file, keyword, uploadTile, label } = render(false, 'keyword');
-    expect(uploadTile).toBeNull();
-    expect(file).toBeNull();
+  it('always shows the upload tile so a photo can start an image search (no mode tab)', () => {
+    const { file, keyword, uploadTile } = render(false, 'keyword');
+    expect(uploadTile).not.toBeNull();
+    expect(file).not.toBeNull();
     expect(keyword?.value).toBe('striped');
-    expect(label).toBe('Lookup keyword');
   });
 });

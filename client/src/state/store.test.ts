@@ -19,29 +19,20 @@ describe('root store', () => {
 
     expect(state.filters.selectedCategory).toBe('Tops');
     expect(state.filters.selectedColors).toEqual(['Blue']);
-    expect(state.ui.preferencesOpen).toBe(true);
+    expect(state.ui.screen).toBe('setup');
   });
 
-  it('does not close a panel the user already opened', () => {
-    const opened = appReducer(createInitialState(), { type: 'TOGGLE_PREFERENCES' });
-    const uploaded = appReducer(opened, {
-      type: 'UPLOAD_SUCCESS',
-      uploadId: 1,
-      analysis: { archetype: 'striped' },
-    });
-    expect(uploaded.ui.preferencesOpen).toBe(true);
-  });
 
-  it('hydrates persisted filters and mode but keeps session-only fields at their defaults', () => {
+
+  it('hydrates persisted filters and keyword but infers search type', () => {
     localStorage.setItem('rs_size_id', JSON.stringify(['S']));
-    localStorage.setItem('rs_search_mode', 'keyword');
     localStorage.setItem('rs_keyword', 'boho');
     const state = createInitialState();
 
     expect(state.filters.selectedSizes).toEqual(['S']);
     expect(state.filters.selectedCategory).toBe('See all');
     expect(state.filters.selectedColors).toEqual([]);
-    expect(state.analysis.mode).toBe('keyword');
+    expect(state.analysis.mode).toBe('image');
     expect(state.analysis.confirmedKeyword).toBe('boho');
     expect(state.search).toBe(initialSearchState);
     expect(state.savedSearches).toEqual({});
@@ -144,7 +135,7 @@ describe('root store', () => {
     expect(uploaded.filters.maxPrice).toBe('50');
     expect(uploaded.filters.selectedCategory).toBe('Tops');
     expect(uploaded.filters.selectedColors).toEqual([]);
-    expect(uploaded.ui.preferencesOpen).toBe(false);
+    expect(uploaded.ui.screen).toBe('empty');
     expect(uploaded.search.queryId).toBe(7);
     expect(uploaded.search.uploadId).toBeNull();
   });

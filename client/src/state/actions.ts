@@ -24,13 +24,14 @@ export function useActions() {
       toggleColour: (value: string) => dispatch({ type: 'TOGGLE_COLOUR', value }),
       toggleCondition: (value: string) => dispatch({ type: 'TOGGLE_CONDITION', value }),
 
-      togglePreferences: () => dispatch({ type: 'TOGGLE_PREFERENCES' }),
       openTraitSheet: (itemUrl: string) => execute(commands.openTraitSheet(itemUrl)),
       closeTraitSheet: () => dispatch({ type: 'CLOSE_TRAIT_SHEET' }),
       showError: (message: string) => dispatch({ type: 'SHOW_ERROR', message }),
       clearError: () => dispatch({ type: 'CLEAR_ERROR' }),
 
       search: () => execute(commands.search()),
+      editSearch: () => dispatch({ type: 'EDIT_SEARCH' }),
+      clearFilters: () => dispatch({ type: 'CLEAR_FILTERS' }),
       submitFeedback: (itemUrl: string, feedbackType: 'MORE' | 'LESS') =>
         execute(commands.rerank(itemUrl, feedbackType)),
       applyTraitPicks: (itemUrl: string, picks: TraitPicks) =>

@@ -869,3 +869,19 @@
   cursor: wait;
   opacity: 0.65;
 }
+
+
+/* Trait sheet — clear adjust table: header once, tap targets per trait */
+.trait-sheet-section { border-top:1px solid var(--border,#2a2a2a); padding-top:12px; margin-top:12px; }
+.trait-sheet-section-title { margin:0 0 4px; font-size:15px; font-weight:600; }
+.trait-sheet-vinted { font-size:12px; color:var(--accent,#00e5ff); text-decoration:none; }
+.trait-table { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
+.trait-table .trait-row { display:grid; grid-template-columns:1fr 64px 64px; align-items:center; gap:8px;
+                          border-bottom:1px solid rgba(255,255,255,.06); padding:8px 0; }
+.trait-table .trait-header { border-bottom:0; padding-bottom:0; }
+.trait-table .trait-th { font-size:10px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted,#888); text-align:center; }
+.trait-table .trait-row-label { font-size:13px; }
+.trait-cell { width:40px; height:40px; margin:0 auto; border:1px solid var(--border,#2a2a2a); border-radius:50%; background:var(--surface,#161616); cursor:pointer; }
+.trait-cell.active { background:var(--accent,#00e5ff); border-color:var(--accent,#00e5ff); }
+.trait-cell:focus-visible { outline:2px solid var(--accent,#00e5ff); outline-offset:2px; }
+.trait-cell:disabled { opacity:.5; cursor:not-allowed; }

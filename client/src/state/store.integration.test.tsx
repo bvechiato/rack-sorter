@@ -63,18 +63,16 @@ describe('StateProvider wiring', () => {
     );
 
     act(() => api.actions.setConfirmedKeyword('striped'));
-    await expect(api.actions.search()).rejects.toThrow(
-      'Upload an image before searching in image mode.',
-    );
+    await act(async () => { await api.actions.search(); });
+    expect(api.state.analysis.mode).toBe('keyword');
   });
 
-  it('persists filter, mode and keyword changes through the provider effects', () => {
+  it('persists filter and keyword changes through the provider effects', () => {
     act(() => api.actions.toggleSize('S'));
     act(() => api.actions.setMode('keyword'));
     act(() => api.actions.setConfirmedKeyword('boho'));
 
     expect(JSON.parse(localStorage.getItem('rs_size_id') ?? 'null')).toEqual(['S']);
-    expect(localStorage.getItem('rs_search_mode')).toBe('keyword');
     expect(localStorage.getItem('rs_keyword')).toBe('boho');
   });
 

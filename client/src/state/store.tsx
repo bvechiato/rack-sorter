@@ -49,7 +49,7 @@ export function createInitialState(): AppState {
   return {
     analysis: {
       ...initialAnalysisState,
-      mode: persisted.mode ?? 'image',
+      mode: 'image',
       confirmedKeyword: persisted.keyword ?? '',
     },
     filters: filtersReducer(initialFiltersState, { type: 'HYDRATE', payload: persisted }),
@@ -117,9 +117,26 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       ),
       search,
       savedSearches: state.savedSearches,
-      ui: ui.preferencesOpen
-        ? ui
-        : uiReducer(ui, { type: 'SET_PREFERENCES_OPEN', value: true }),
+      ui,
+    };
+  }
+
+  // Loading happens on the results screen, not under setup; failed scrapes return to setup.
+  if (action.type === 'SCRAPE_START') {
+    return { ...state, analysis, filters, search, savedSearches: state.savedSearches, ui: { ...ui, screen: 'loading', traitSheetUrl: null } };
+  }
+  if (action.type === 'REQUEST_FAILED') {
+    return { ...state, analysis, filters, search, savedSearches: state.savedSearches, ui: { ...ui, screen: 'setup', traitSheetUrl: null } };
+  }
+
+  // A finished scrape moves the staged wizard; an empty pool gets its own screen.
+  if (action.type === 'SCRAPE_SUCCESS') {
+    return {
+      analysis,
+      filters,
+      search,
+      savedSearches: state.savedSearches,
+      ui: { ...ui, screen: search.products.length > 0 ? 'results' : 'empty', traitSheetUrl: null },
     };
   }
 
@@ -153,8 +170,8 @@ export function StateProvider({ children }: { children: ReactNode }) {
   }, [state.filters]);
 
   useEffect(() => {
-    writePersistedSearch(state.analysis.mode, state.analysis.confirmedKeyword);
-  }, [state.analysis.mode, state.analysis.confirmedKeyword]);
+    writePersistedSearch(state.analysis.confirmedKeyword);
+  }, [state.analysis.confirmedKeyword]);
 
   const value = useMemo<Store>(
     () => ({ state, dispatch, execute }),

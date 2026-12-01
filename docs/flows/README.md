@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-01**, branch `main` at `2ee1b24` + separate keyword endpoint, per-mode sessions, 24-item response cap and review fixes in the working tree.
+Last verified: **2026-12-01**, branch `main` at `dbc7976` + trait-sheet adjust wording in the working tree.
 
 ## System map
 
@@ -76,17 +76,17 @@ flowchart LR
 | Flow | Entry points (client → server) |
 | --- | --- |
 | [01: Image analysis](#flow-01-image-analysis) | `SearchActionBar.tsx`, `state/commands.ts`, `api.ts` → `routes/analyze.py`, `identifier.py`, `eval_db.py` |
-| [02: Initial search](#flow-02-initial-search) | `ModeTabs.tsx`, `PreferencesPanel.tsx`, `state/commands.ts`, `api.ts` → `routes/search.py` (`/fetch_initial` or `/search_keyword`), `seed_flow.py`, `rank.py`, `eval_db.py` |
+| [02: Initial search](#flow-02-initial-search) | `PreferencesPanel.tsx`, `state/commands.ts`, `api.ts` → `routes/search.py` (`/fetch_initial` or `/search_keyword`), `seed_flow.py`, `rank.py`, `eval_db.py` |
 | [03: Feedback](#flow-03-feedback-and-undo) | `ProductCard.tsx`, undo bar, `state/commands.ts`, `api.ts` → `routes/search.py`, `feedback_flow.py`, `pool.py`, `rerank.py` |
 | [04: Trait tuning](#flow-04-trait-tuning-and-style-strip) | `StyleStrip.tsx`, `TraitSheet.tsx`, `state/commands.ts` → `routes/search.py`, `rerank.py`, `trait_scoring.py`, `aesthetic_scoring.py` |
 | [05: Trait profile](#flow-05-trait-profile) | `TraitSheet.tsx`, `state/commands.ts` → `routes/search.py`, `profile.py` |
-| [06: Session state](#flow-06-preferences-and-session-state) | `state/store.tsx`, `state/persistence.ts`, `App.tsx`, `ModeTabs.tsx` |
+| [06: Session state](#flow-06-preferences-and-session-state) | `state/store.tsx`, `state/persistence.ts`, `App.tsx` |
 
 Paths are relative to `client/src/` and `server/`. There are no browser E2E specs; see Verification.
 
 ## Flow 01: Image analysis
 
-In image mode, upload a reference photo, extract search signals, and seed the filter panel. Keyword mode skips this flow entirely.
+Adding a reference photo runs image analysis and seeds the filter panel. No photo means keyword search; there is no mode tab.
 
 ```mermaid
 flowchart TD
@@ -99,14 +99,14 @@ flowchart TD
     NID --> S
     KF --> S
     S --> K[Seed keyword / colour / category]
-    K --> P[Open filters]
+    K --> P[Setup filters]
     P --> N[Initial search]
-    M[No image] -. Keyword tab .-> KW[POST /search_keyword]
+    M[No image] -. keyword .-> KW[POST /search_keyword]
 ```
 
 **Design decisions**
 
-- One image = one `upload_id`; upload vectors seed a native search. Suggestions seed category/colours and open the filters.
+- One image = one `upload_id`; upload vectors seed a native search. Suggestions seed category/colours; filters are always open on the setup screen.
 - The query image is uploaded to Vinted best-effort and only its id is stored. A failed upload or `RS_SEED_MODE=keyword` sends the next image-mode search down the keyword fallback.
 - Anchor DINO and FashionCLIP vectors are stored. Image bytes are written only with the dev flag `RS_SAVE_UPLOAD_IMAGES`.
 - The two flows are separate endpoints: `/fetch_initial` requires an upload; `/search_keyword` has no upload field at all and never calls `/analyze`.
@@ -117,7 +117,7 @@ Turn a keyword and filters into a ranked, persisted candidate pool identified by
 
 ```mermaid
 flowchart TD
-    A[Apply filters] --> Q[POST /fetch_initial with upload]
+    A[Search Vinted] --> Q[POST /fetch_initial with upload]
     A --> K[POST /search_keyword, no upload]
     Q -- image id --> V[(Vinted)]
     K -- search_text --> V
@@ -175,11 +175,11 @@ sequenceDiagram
 - Image mode anchors visual intent on the uploaded DINO vector; keyword mode uses the normalised pool mean, recomputed on each rerank. Page merges shift the base; undo removes a feedback event and leaves the pool unchanged. The server resolves the upload id from the query row, so a keyword session cannot inherit image vectors.
 - The client asks for a page on the third tap; the first such request for a native query reuses the stored 96 instead. Later requests fetch pages 2–8, fail-soft, with an in-process cursor keyed by `query_id` (F5).
 - Undo deletes the last feedback row for the query, reranks without fetching, gives back one cadence slot, and needs explicit confirmation; aesthetic chips are undone by untoggling them.
-- A new search gets a new `query_id` and fresh feedback. Switching tabs swaps to the other mode's saved session; each mode keeps its own results and steering.
+- A new search gets a new `query_id` and fresh feedback. The grid is browse-only; tapping a card opens the item sheet (**More like this** / **Less like this** + trait adjustments); any rating closes it. No match-percentage badge.
 
 ## Flow 04: Trait tuning and style strip
 
-Steer with fixed physical traits (Tune sheet) or absolute free-text style phrases (StyleStrip) in either mode.
+Steer with fixed physical traits (item sheet) or plain-language style phrases (StyleStrip: one line + suggested presets + removable tokens) in either search type.
 
 ```mermaid
 sequenceDiagram
@@ -197,7 +197,7 @@ sequenceDiagram
 
 **Design decisions**
 
-- Physical traits use a closed vocabulary; the sheet queues picks until Done. Aesthetic phrases apply immediately and are absolute — direction comes from the phrase, not a clicked item or the anchor.
+- Physical traits use a closed vocabulary; the sheet queues picks until Done. Each trait row offers **Less similar** / **More similar** in a compact table; aesthetic phrases apply immediately and are absolute — direction comes from the phrase, not a clicked item or the anchor.
 - The two lanes stay separate: aesthetic events never feed the visual intent vector. Last-write-wins per `(item_url, concept)` and per phrase; flat axes, blank phrases and missing vectors skip the event.
 - Keyword mode replaces the missing photo CLIP anchor with the normalised pool-mean CLIP vector; relative trait semantics and the positive neutral tie-break are unchanged.
 
@@ -236,21 +236,20 @@ What survives mode switches, searches, and reloads.
 ```mermaid
 flowchart TD
     M[App mount] --> L[(localStorage)]
-    L --> R[Restore mode + keyword + sizes / price / conditions]
-    R --> P[Filters panel]
-    T[Switch mode tabs] --> X[Restore the other mode's saved session]
-    A[Analyze image in image mode] --> D[Seed category + colours]
+    L --> R[Restore keyword + sizes / price / conditions]
+    R --> P[Setup filters]
+    A[Add a photo] --> D[Seed category + colours]
     D --> P
-    P --> Q[Apply filters → search]
-    Q --> N[New query keeps filters and mode]
+    P --> Q[Search Vinted]
+    Q --> N[New query keeps filters]
     N --> P
 ```
 
 **Design decisions**
 
 - The client is store-first: one `AppState` tree, one root reducer, async I/O in commands, UI components send intents only. One status union covers requests; undo has one stage marker.
-- Mode, keyword, sizes, price and conditions persist in `localStorage`; category and colours are session-only and analysis-seeded. A new search keeps filters and mode but clears results, counter, feedback and profile.
-- Switching tabs swaps sessions without clearing either one; in-flight I/O is stamped with its query id so a late response cannot overwrite the other session. The upload tile and suggestions appear only in image mode; an upload that finishes while keyword mode is active stays in the image session, cannot be sent by a keyword request and does not overwrite the typed keyword or filters.
+- Keyword, sizes, price and conditions persist in `localStorage`; category and colours are session-only and analysis-seeded. Search type (image/keyword) is **inferred** from whether a photo was chosen, not persisted or tabbed. A new search keeps filters but clears results, counter, feedback and profile.
+- No mode tabs. An upload that finishes while a search is starting cannot be sent by a keyword request and does not overwrite the typed keyword or filters.
 
 ## Integration & fault map
 

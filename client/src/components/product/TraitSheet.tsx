@@ -11,6 +11,8 @@ interface TraitSheetProps {
   item: ItemResponse;
   /** Fired by Done with every queued trait; one request, one rerank. */
   onApply: (picks: TraitPicks) => Promise<void>;
+  /** More/Less like this listing; applies immediately and closes the sheet. */
+  onFeedback?: (direction: Direction) => Promise<void>;
   /** Traits already applied to this item, so reopening the sheet reflects them. */
   appliedPicks?: TraitPicks;
   /** Debug view of the scorer's current axis positions. */
@@ -52,6 +54,7 @@ function editReducer(state: EditState, action: EditAction): EditState {
 const TraitSheet: React.FC<TraitSheetProps> = ({
   item,
   onApply,
+  onFeedback,
   appliedPicks,
   profile,
   profileError,
@@ -87,6 +90,16 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
     dispatchEdit({ type: 'PICK', trait, direction });
   };
 
+  const rate = async (direction: Direction) => {
+    if (applying) return;
+    try {
+      await onFeedback?.(direction);
+      onClose();
+    } catch {
+      // App surfaces the error toast; keep sheet open on failure.
+    }
+  };
+
   const apply = async () => {
     if (applying) return;
 
@@ -110,9 +123,7 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
   };
 
   const active = Object.entries(picks) as [Trait, Direction][];
-  const rawScore = item.rerank_score ?? item.similarity_score ?? 0;
-  // Trait bonuses can push the blended score past 1; the badge stays a percentage.
-  const matchLabel = `${(Math.min(1, Math.max(0, rawScore)) * 100).toFixed(0)}% match`;
+  const pickCount = active.length;
 
   return (
     <div className="trait-sheet-root">
@@ -133,46 +144,59 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
             <img className="trait-sheet-thumb" src={item.image_url} alt="" />
             <div className="trait-sheet-heading">
               <div className="trait-sheet-title" id="trait-sheet-title">{item.title}</div>
-              <div className="trait-sheet-meta">{matchLabel}</div>
+              <a className="trait-sheet-vinted" href={item.url} target="_blank" rel="noopener noreferrer">View on Vinted ↗</a>
             </div>
-            <button className="trait-sheet-close" onClick={onClose} aria-label="Close">✕</button>
+            <button type="button" className="trait-sheet-close" onClick={onClose} aria-label="Close">✕</button>
           </header>
 
-          <p className="trait-sheet-caption">More or less of a trait on this item</p>
+          <section className="trait-sheet-section react-section">
+            <h3 className="trait-sheet-section-title">React to this listing</h3>
+            <div className="trait-react-grid">
+              <button type="button" className="trait-react-btn more" disabled={applying} onClick={() => rate('MORE')}><b>More like this</b></button>
+              <button type="button" className="trait-react-btn less" disabled={applying} onClick={() => rate('LESS')}><b>Less like this</b></button>
+            </div>
+          </section>
 
-          <div className="trait-sheet-list">
-            {TRAITS.map(trait => (
-              <div className="trait-row" key={trait.key}>
-                <div className="trait-row-label">
-                  {trait.label}
-                  {trait.beta && <span className="trait-row-tag">beta</span>}
-                </div>
+          <section className="trait-sheet-section">
+            <h3 className="trait-sheet-section-title">Show me items with…</h3>
+            <p className="trait-sheet-caption">Applies when you tap Done.</p>
 
-                <div className="trait-pair">
-                  <button
-                    type="button"
-                    className={`tbtn plus ${picks[trait.key] === 'MORE' ? 'active' : ''}`}
-                    aria-pressed={picks[trait.key] === 'MORE'}
-                    aria-label={`More ${trait.label.toLowerCase()}`}
-                    disabled={applying}
-                    onClick={() => pick(trait.key, 'MORE')}
-                  >
-                    ＋
-                  </button>
-                  <button
-                    type="button"
-                    className={`tbtn minus ${picks[trait.key] === 'LESS' ? 'active' : ''}`}
-                    aria-pressed={picks[trait.key] === 'LESS'}
-                    aria-label={`Less ${trait.label.toLowerCase()}`}
-                    disabled={applying}
-                    onClick={() => pick(trait.key, 'LESS')}
-                  >
-                    −
-                  </button>
-                </div>
+            <div className="trait-table" role="table" aria-label="Adjust traits">
+              <div className="trait-row trait-header" role="row">
+                <div role="columnheader" />
+                <div className="trait-th" role="columnheader">Less similar</div>
+                <div className="trait-th" role="columnheader">More similar</div>
               </div>
-            ))}
-          </div>
+              {TRAITS.map(trait => (
+                <div className="trait-row" role="row" key={trait.key}>
+                  <div className="trait-row-label" role="cell">
+                    {trait.label}
+                    {trait.beta && <span className="trait-row-tag">beta</span>}
+                  </div>
+                  <div role="cell">
+                    <button
+                      type="button"
+                      className={`trait-cell ${picks[trait.key] === 'LESS' ? 'active' : ''}`}
+                      aria-pressed={picks[trait.key] === 'LESS'}
+                      aria-label={`Less similar ${trait.label.toLowerCase()}`}
+                      disabled={applying}
+                      onClick={() => pick(trait.key, 'LESS')}
+                    />
+                  </div>
+                  <div role="cell">
+                    <button
+                      type="button"
+                      className={`trait-cell ${picks[trait.key] === 'MORE' ? 'active' : ''}`}
+                      aria-pressed={picks[trait.key] === 'MORE'}
+                      aria-label={`More similar ${trait.label.toLowerCase()}`}
+                      disabled={applying}
+                      onClick={() => pick(trait.key, 'MORE')}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
 
           <button
             type="button"
@@ -201,24 +225,11 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
             ) : applying ? (
               'Updating results…'
             ) : (
-              <>
-                <div>
-                  {active.length ? (
-                    <>
-                      <b>Queued:</b>{' '}
-                      {active
-                        .map(([key, direction]) => `${direction === 'MORE' ? '+' : '−'} ${key}`)
-                        .join(', ')}
-                    </>
-                  ) : (
-                    'No trait selected'
-                  )}
-                </div>
-              </>
+              <span>{pickCount ? `${pickCount} pick${pickCount > 1 ? 's' : ''}` : 'No adjustments selected'}</span>
             )}
           </div>
-          <button className="trait-sheet-done" onClick={apply} disabled={applying}>
-            {applying ? 'Applying…' : 'Done'}
+          <button type="button" className="trait-sheet-done" onClick={apply} disabled={applying}>
+            {applying ? 'Applying…' : pickCount ? `Done · ${pickCount} pick${pickCount > 1 ? 's' : ''}` : 'Done'}
           </button>
         </footer>
       </section>
