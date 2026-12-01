@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-01**, branch `main` at `dbc7976` + trait-sheet adjust wording in the working tree.
+Last verified: **2026-12-01**, branch `improve-client-ux` at `63ed8c4` + mobile UX redesign (staged wizard, inferred search type) in the working tree.
 
 ## System map
 
@@ -17,7 +17,7 @@ flowchart LR
     classDef storage fill:#2a2f36,stroke:#cbd5e1,color:#e2e8f0,stroke-width:2px;
 
     subgraph Client["React client"]
-        UI(["UI + store + mode tabs"])
+        UI(["UI + store (staged wizard)"])
         API(["api.ts"])
     end
 
@@ -77,7 +77,7 @@ flowchart LR
 | --- | --- |
 | [01: Image analysis](#flow-01-image-analysis) | `SearchActionBar.tsx`, `state/commands.ts`, `api.ts` → `routes/analyze.py`, `identifier.py`, `eval_db.py` |
 | [02: Initial search](#flow-02-initial-search) | `PreferencesPanel.tsx`, `state/commands.ts`, `api.ts` → `routes/search.py` (`/fetch_initial` or `/search_keyword`), `seed_flow.py`, `rank.py`, `eval_db.py` |
-| [03: Feedback](#flow-03-feedback-and-undo) | `ProductCard.tsx`, undo bar, `state/commands.ts`, `api.ts` → `routes/search.py`, `feedback_flow.py`, `pool.py`, `rerank.py` |
+| [03: Feedback](#flow-03-feedback-and-undo) | `TraitSheet.tsx`, undo bar, `state/commands.ts`, `api.ts` → `routes/search.py`, `feedback_flow.py`, `pool.py`, `rerank.py` |
 | [04: Trait tuning](#flow-04-trait-tuning-and-style-strip) | `StyleStrip.tsx`, `TraitSheet.tsx`, `state/commands.ts` → `routes/search.py`, `rerank.py`, `trait_scoring.py`, `aesthetic_scoring.py` |
 | [05: Trait profile](#flow-05-trait-profile) | `TraitSheet.tsx`, `state/commands.ts` → `routes/search.py`, `profile.py` |
 | [06: Session state](#flow-06-preferences-and-session-state) | `state/store.tsx`, `state/persistence.ts`, `App.tsx` |
@@ -250,6 +250,7 @@ flowchart TD
 - The client is store-first: one `AppState` tree, one root reducer, async I/O in commands, UI components send intents only. One status union covers requests; undo has one stage marker.
 - Keyword, sizes, price and conditions persist in `localStorage`; category and colours are session-only and analysis-seeded. Search type (image/keyword) is **inferred** from whether a photo was chosen, not persisted or tabbed. A new search keeps filters but clears results, counter, feedback and profile.
 - No mode tabs. An upload that finishes while a search is starting cannot be sent by a keyword request and does not overwrite the typed keyword or filters.
+- "Edit search" keeps the last results in the search slice; "Back to results" moves the wizard back to them (or the zero-result state) without a new query.
 
 ## Integration & fault map
 
@@ -304,7 +305,7 @@ Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/te
 | Flow | Closest automated coverage |
 | --- | --- |
 | 01 | `test_smoke.py`, `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `SearchActionBar.test.tsx`, `commands.test.ts` |
-| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `commands.test.ts`, `ModeTabs.test.tsx` |
+| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `commands.test.ts`, `App.test.tsx` |
 | 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `search.test.ts`, `commands.test.ts` |
 | 04 | `test_traits.py`, `test_aesthetic_scoring.py`, `test_rerank.py`; client `search.test.ts` |
 | 05 | `test_profile.py` |
@@ -313,17 +314,17 @@ Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/te
 <details>
 <summary>Manual UI smoke checklist</summary>
 
-1. Start server and client; upload an image → suggestions appear, filters auto-open.
-2. Apply filters → ≤24 cards on native, ordered by Vinted similarity; `background clip_backfill` appears in the log.
-3. Tap More/Less twice → rerank without a page fetch.
-4. Third tap → rerank reuses the stored pool; a third tap after that fetches page 2.
-5. Open Tune → radar loads or shows axes unavailable; queue traits → Done → rerank; reopen to see applied picks.
-6. Style strip → tap a chip to rerank; tap again to remove it.
-7. Undo → preview, Confirm → rerank with no fetch and one cadence slot returned; add-then-undo fires no fetch.
-8. Switch to Keyword mode → upload control disappears; type a keyword and search → ≤24 cards in scrape order with a neutral score.
-9. In keyword mode: More/Less, trait tuning, style chip, third-tap page fetch and undo all work; the trait radar shows pool-mean axes and the clicked item's polygon.
-10. Switch back to Image mode → the earlier image results and upload tile are still there; switch again → the keyword results and steering are intact.
-11. Reload → mode and keyword return, results are empty; start an upload and switch to Keyword before it finishes → the completed upload cannot leak into the keyword session.
+1. Start server and client → setup screen: headline, upload tile + keyword field, five marketplace filters always visible, one "Search Vinted" button. No mode tabs.
+2. Upload an image → "Analyzing image…" then suggestion chips appear under the keyword; category/colours show selected in the filters.
+3. Search Vinted → results screen with a thin top bar ("N results for …" + Edit); ≤24 cards on native, ordered by Vinted similarity; `background clip_backfill` appears in the log.
+4. Tap a card → item sheet (image/title, "View on Vinted ↗", More/Less, trait table, Done). Tap More/Less → the sheet closes, rerank runs, the bottom bar shows progress.
+5. Rate a third item → rerank reuses the stored pool; a third tap after that fetches page 2.
+6. Reopen the item sheet → "Trait axes debug" is collapsed; expand it to load the radar or "axes unavailable"; queue traits → Done → rerank; reopen to see applied picks.
+7. Style line → type a phrase (or tap a suggestion) to rerank; active phrases appear as tokens with ✕; tap ✕ to remove one.
+8. Undo → preview, Confirm → rerank with no fetch and one cadence slot returned; add-then-undo fires no fetch.
+9. Edit → back to setup with inputs preserved ("A new search resets your ratings."); "← Back to results" returns to the last grid without re-searching; Search again → a new query with feedback cleared.
+10. Force a zero-result search → empty state offers "Edit search" and "Clear filters".
+11. Reload → keyword and sizes/price/conditions return, results are empty; search type is inferred (no mode persisted).
 12. Stop the backend and retry → error path. Optional live check: `RS_ALLOW_LIVE_VINTED=1 python3 scripts/verify_native_image_search.py photo.jpg`.
 
 Record which steps actually ran. Do not claim an E2E pass from unit tests alone.

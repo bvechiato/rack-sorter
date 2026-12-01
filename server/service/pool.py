@@ -98,7 +98,16 @@ def fetch_more_for_query(query_id: int) -> int:
             scraped = scrape_vinted_pool(params)
         known = get_item_urls_for_query(query.id)
         fresh = [item for item in scraped if item.url not in known]
-        logger.info("Fetch-more page %s for query %s: %s scraped, %s unseen", page, query_id, len(scraped), len(fresh))
+        if not scraped:
+            logger.warning("Fetch-more page %s for query %s: Vinted returned 0 items", page, query_id)
+        else:
+            logger.info(
+                "Fetch-more page %s for query %s: %s scraped, %s unseen",
+                page,
+                query_id,
+                len(scraped),
+                len(fresh),
+            )
 
         if not fresh:
             _page_cursor[query_id] = page

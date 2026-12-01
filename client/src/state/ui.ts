@@ -14,8 +14,8 @@ export const initialUIState: UIState = {
 };
 
 export type UIAction =
-  | { type: 'SET_SCREEN'; screen: Screen }
   | { type: 'EDIT_SEARCH' }
+  | { type: 'BACK_TO_RESULTS' }
   | { type: 'OPEN_TRAIT_SHEET'; itemUrl: string }
   | { type: 'CLOSE_TRAIT_SHEET' }
   | { type: 'SHOW_ERROR'; message: string }
@@ -23,8 +23,6 @@ export type UIAction =
 
 export function uiReducer(state: UIState, action: UIAction): UIState {
   switch (action.type) {
-    case 'SET_SCREEN':
-      return { ...state, screen: action.screen };
     case 'EDIT_SEARCH':
       return { ...state, screen: 'setup', traitSheetUrl: null };
     case 'OPEN_TRAIT_SHEET':

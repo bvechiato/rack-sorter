@@ -29,7 +29,8 @@ def build_query_params(request, include_keyword: bool = True) -> str:
     catalog_id = VINTED_CATEGORY_MAP.get(request.selectedCategory, "")
     colour_ids = []
     for c_name in request.selectedColors.split(","):
-        if c_name in COLOUR_MAP:
+        # "Clear" is the client's "no colour filter" sentinel, not a real Vinted colour.
+        if c_name in COLOUR_MAP and c_name != "Clear":
             colour_ids.extend(COLOUR_MAP.get(c_name))
 
     params = []
@@ -99,7 +100,13 @@ def scrape_vinted_pool(query_params: str) -> list[SearchItem]:
             if len(items_pool) >= 150:
                 break
 
-        logger.info(f"Collected {len(items_pool)} unique, deduplicated items.")
+        if items_pool:
+            logger.info("Collected %d unique, deduplicated items.", len(items_pool))
+        else:
+            logger.warning(
+                "Vinted keyword scrape returned 0 items (possible protection wall or no matches): %s",
+                query_params,
+            )
         return items_pool
 
     except HTTPException as http_err:

@@ -60,6 +60,9 @@ function App() {
         {screen === 'setup' ? (
           <main className="setup-screen">
             <section className="setup-stage" aria-label="Set up your search">
+              {search.queryId != null && (
+                <button type="button" className="setup-back" onClick={actions.backToResults}>← Back to results</button>
+              )}
               <h1 className="setup-headline">Find something like it.</h1>
               <p className="setup-sub">Add a photo for an image search, or just type a word.</p>
 
@@ -94,7 +97,7 @@ function App() {
                 onClearFilters={actions.clearFilters}
               />
 
-              <p className="setup-footnote">A new search resets your feedback.</p>
+              <p className="setup-footnote">A new search resets your ratings.</p>
             </section>
           </main>
         ) : (
@@ -134,15 +137,15 @@ function App() {
             <div className="fixed-status-bar results-bottom" role="status" aria-live="polite">
               {screen === 'loading' ? (
                 <span>Searching Vinted…</span>
+              ) : loading ? (
+                <span><span className="loading-spinner loading-spinner--sm" aria-hidden="true" /> {fetchingMore ? 'Fetching more and reranking…' : 'Reranking…'}</span>
               ) : search.undoStage === 'preview' ? (
-                <span>↩ Undo last feedback: {undoPreview} <button className="undo-bar-action" onClick={actions.requestUndo}>Undo</button></span>
+                <span>↩ Undo last rating: {undoPreview} <button className="undo-bar-action" onClick={actions.requestUndo}>Undo</button></span>
               ) : (search.undoStage === 'confirming' || search.undoStage === 'undoing') ? (
                 <span role="alert">Confirm undo: {undoPreview}?{' '}
                   {search.undoStage === 'confirming' && <button className="undo-bar-action" onClick={actions.cancelUndo}>Cancel</button>}
                   <button className="undo-bar-action undo-bar-action--confirm" onClick={handleConfirmUndo} disabled={undoing}>{undoing ? 'Undoing…' : 'Confirm'}</button>
                 </span>
-              ) : fetchingMore ? (
-                <span><span className="loading-spinner loading-spinner--sm" aria-hidden="true" /> Fetching more and reranking…</span>
               ) : (
                 <span>{search.products.length ? `${Math.max(0, FETCH_EVERY - search.feedbacksSinceFetch)} ratings until new results` : 'Tap a listing to rate it'}{' '}
                   <button className="undo-bar-action" disabled={!search.feedbacksSinceFetch} onClick={actions.requestUndo}>↩ Undo</button>

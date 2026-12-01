@@ -47,11 +47,16 @@ describe('App staged wizard (no mode tabs)', () => {
     expect(container.querySelector('.apply-filters')).not.toBeNull();
   });
 
-  it('moves to results on scrape and back to setup on Edit', () => {
+  it('moves to results on scrape, to setup on Edit, and back without re-searching', () => {
     act(() => api.dispatch({ type: 'SCRAPE_SUCCESS', pool: [], queryId: 5, uploadId: null }));
     expect(api.state.ui.screen).toBe('empty');
     const edit = container.querySelector('.results-edit') as HTMLButtonElement | null;
     if (edit) act(() => edit.click());
     expect(api.state.ui.screen).toBe('setup');
+    const back = container.querySelector('.setup-back') as HTMLButtonElement | null;
+    expect(back).not.toBeNull();
+    if (back) act(() => back.click());
+    expect(api.state.ui.screen).toBe('empty');
+    expect(api.state.search.queryId).toBe(5);
   });
 });

@@ -487,6 +487,5 @@ describe('root state', () => {
     expect(state.analysis.mode).toBe('image');
     expect(state.analysis.confirmedKeyword).toBe('boho');
     expect(state.search.queryId).toBeNull();
-    expect(state.savedSearches).toEqual({});
   });
 });

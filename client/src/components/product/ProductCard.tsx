@@ -12,22 +12,17 @@ interface ProductCardProps {
 }
 
 const ProductCard: React.FC<ProductCardProps> = ({ item, onOpen, disabled }) => (
-  <div
+  <button
+    type="button"
     className="product-card browse-card"
-    role="button"
-    tabIndex={disabled ? -1 : 0}
-    aria-disabled={disabled || undefined}
-    onClick={() => !disabled && onOpen(item.url)}
-    onKeyDown={(event) => {
-      if (disabled) return;
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(item.url); }
-    }}
+    disabled={disabled}
+    onClick={() => onOpen(item.url)}
   >
     <img src={item.image_url} alt={item.title || 'Listing'} loading="lazy" className="product-img" />
-    <div className="product-info">
-      <div className="product-title">{item.title}</div>
-    </div>
-  </div>
+    <span className="product-info">
+      <span className="product-title">{item.title}</span>
+    </span>
+  </button>
 );
 
 export default ProductCard;
