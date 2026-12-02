@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-02**, `int8-onnx-dino-default`, ONNX Runtime int8 backend for DINOv2 is default, verified against code + `ruff` + full `pytest`.
+Last verified: **2026-12-02**, `int8-onnx-dino-default` @ `af5f480`, ONNX Runtime int8 backend for DINOv2 is default, verified against code + `ruff` + full `pytest`.
 
 ## System map
 
