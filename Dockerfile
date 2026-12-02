@@ -27,6 +27,10 @@ COPY server/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY server/ ./
+COPY scripts/export_dino_onnx.py ./scripts/export_dino_onnx.py
+COPY scripts/quantize_dino_onnx.py ./scripts/quantize_dino_onnx.py
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh
 COPY --from=client-build /client/dist/ /app/server/dist/
 COPY --from=client-build /client/dist/index.html /app/server/index.html
 COPY --from=client-build /client/manifest.json /app/server/manifest.json
@@ -39,4 +43,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"
 
 # Single process: the page cursor, CLIP anchor cache and SQLite writer are process-local.
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--log-config", "logging.yaml"]

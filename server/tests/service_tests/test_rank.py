@@ -9,6 +9,12 @@ from dtos import SearchItem
 from service import rank
 
 
+@pytest.fixture(autouse=True)
+def _torch_backend_for_torch_fakes(monkeypatch):
+    """These tests exercise the PyTorch path; ONNX default has its own `test_onnx_backend.py`."""
+    monkeypatch.setattr(rank, "DINO_BACKEND", "torch")
+
+
 class _FakeImage:
     def convert(self, _mode):
         return self

@@ -11,6 +11,12 @@ services:
       RS_CORS_ORIGINS: "${RS_CORS_ORIGINS:-*}"
       RS_WARM_MODELS: ${RS_WARM_MODELS:-1}
       RS_SAVE_UPLOAD_IMAGES: "${RS_SAVE_UPLOAD_IMAGES:-0}"
+      # DINOv2 inference; default int8 ONNX Runtime, `torch` override; artifact auto-created on first start
+      RS_DINO_BACKEND: ${RS_DINO_BACKEND:-onnx}
+      RS_DINO_ONNX_PATH: ${RS_DINO_ONNX_PATH:-/app/data/dinov2-base.int8.onnx}
+      RS_DINO_ONNX_PROVIDERS: ${RS_DINO_ONNX_PROVIDERS:-CPUExecutionProvider}
+      RS_DINO_ORT_INTRA_OP_THREADS: ${RS_DINO_ORT_INTRA_OP_THREADS:-0}
+      RS_DINO_BATCH_SIZE: ${RS_DINO_BATCH_SIZE:-16}
     volumes:
       - app-data:/app/data
       - hf-cache:/app/.cache/huggingface

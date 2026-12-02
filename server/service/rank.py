@@ -11,8 +11,15 @@ from PIL import Image
 from sklearn.metrics.pairwise import cosine_similarity
 from transformers import AutoImageProcessor, AutoModel
 
+from config import (
+    DINO_BACKEND,
+    DINO_BATCH_SIZE,
+    DINO_ONNX_PATH,
+    DINO_ONNX_PROVIDERS,
+    DINO_ORT_INTRA_OP_THREADS,
+    SAVE_UPLOAD_IMAGES,
+)
 from config import DINO_MODEL_ID as MODEL_ID
-from config import SAVE_UPLOAD_IMAGES
 from dtos import SearchItem
 from model.repository.user_uploads import get_embedding_by_upload_id, insert_embedding_for_upload
 from service.scoring import DINO_DIM
@@ -26,12 +33,59 @@ logger = logging.getLogger(__name__)
 processor = None
 model = None
 
-BATCH_SIZE = 16
+BATCH_SIZE = DINO_BATCH_SIZE
+CLIP_BATCH_SIZE = 16
 IMAGE_DOWNLOAD_WORKERS = 8
 
 # One cloudscraper per worker thread: reusing a session avoids per-item setup, while
 # thread-local storage keeps concurrent GETs off a single requests.Session.
 _image_scrapers = threading.local()
+
+# Lazily created ONNX Runtime session for the optional `onnx` DINO backend. Construction
+# happens on first use (never at import time); `onnxruntime` is imported inside `get_dino_session`.
+_ort_session = None
+
+
+def _inference_backend() -> str:
+    """DINO inference backend: `onnx` int8 (default) or `torch`. Same `facebook/dinov2-base` model."""
+    backend = (DINO_BACKEND or "onnx").strip().lower()
+    if backend in ("onnx", "onnxruntime"):
+        return "onnx"
+    if backend == "torch":
+        return "torch"
+    raise ValueError(f"unknown DINO backend {DINO_BACKEND!r}; use 'torch' or 'onnx'")
+
+
+def get_dino_session():
+    """Lazily create a single ONNX Runtime `InferenceSession` for exported `facebook/dinov2-base`."""
+    global _ort_session
+    if _ort_session is None:
+        if not DINO_ONNX_PATH:
+            raise RuntimeError("RS_DINO_BACKEND=onnx requires RS_DINO_ONNX_PATH to an exported .onnx model")
+        import onnxruntime as ort  # noqa: PLC0415 - lazy so tests / torch path don't need onnxruntime
+
+        providers = [p.strip() for p in DINO_ONNX_PROVIDERS.split(",") if p.strip()] or ["CPUExecutionProvider"]
+        session_options = ort.SessionOptions()
+        session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        session_options.inter_op_num_threads = 1
+        if DINO_ORT_INTRA_OP_THREADS > 0:
+            session_options.intra_op_num_threads = DINO_ORT_INTRA_OP_THREADS
+        _ort_session = ort.InferenceSession(DINO_ONNX_PATH, sess_options=session_options, providers=providers)
+    return _ort_session
+
+
+def _warm_backend() -> None:
+    """Warm whichever DINO backend is configured (no effect on `rank dino forward` timings later)."""
+    if _inference_backend() == "onnx":
+        get_dino_session()
+    else:
+        get_dino_model()
+
+
+def warm_dino() -> None:
+    """Warm processor + selected backend; used by `main` lifespan when `RS_WARM_MODELS=1`."""
+    get_dino_processor()
+    _warm_backend()
 
 
 def get_dino_processor():
@@ -93,6 +147,56 @@ def _download_images(scraped_items):
     return downloaded
 
 
+def _forward(inputs):
+    """One DINO forward on a prepared batch -> `(B, DINO_DIM)` torch `pooler_output`.
+
+    Dispatches on `_inference_backend()`; the learned model is unchanged (`facebook/dinov2-base`),
+    only the runtime differs (PyTorch vs ONNX Runtime). Callers renormalise + score as before.
+    """
+    if _inference_backend() == "onnx":
+        return _forward_onnx(inputs)
+    return _forward_torch(inputs)
+
+
+def _forward_torch(inputs):
+    """PyTorch `AutoModel` forward: `mdl(**inputs).pooler_output` under `torch.inference_mode()`."""
+    mdl = get_dino_model()
+    with torch.inference_mode():
+        return mdl(**inputs).pooler_output
+
+
+def _forward_onnx(inputs, session=None):
+    """ONNX Runtime forward on `pixel_values` -> 768-d `pooler_output`, returned as a torch tensor."""
+    sess = session if session is not None else get_dino_session()
+    if isinstance(inputs, torch.Tensor):
+        pixel = inputs
+    elif isinstance(inputs, dict) or hasattr(inputs, "keys"):  # torch dict + transformers.BatchFeature
+        keys = list(inputs.keys())
+        pixel = inputs["pixel_values"] if "pixel_values" in keys else inputs[keys[0]]
+    else:
+        pixel = inputs
+    if isinstance(pixel, torch.Tensor):
+        pixel = pixel.detach().cpu().numpy()
+    pixel = np.ascontiguousarray(np.asarray(pixel, dtype=np.float32))
+    input_name = sess.get_inputs()[0].name
+    outputs = sess.run([_pooler_output_name(sess)], {input_name: pixel})
+    out = np.ascontiguousarray(np.asarray(outputs[0], dtype=np.float32))
+    return torch.from_numpy(out.copy())
+
+
+def _pooler_output_name(session) -> str:
+    """Pick the 768-d pooled output; prefer literal `pooler_output`, fall back to a `(B, DINO_DIM)` output."""
+    outputs = session.get_outputs()
+    names = [o.name for o in outputs]
+    if "pooler_output" in names:
+        return "pooler_output"
+    for output in outputs:
+        shape = list(getattr(output, "shape", None) or [])
+        if len(shape) == 2 and shape[-1] == DINO_DIM:
+            return output.name
+    return names[0]
+
+
 def _run_dino(downloaded, anchor_array):
     """Batched DINO inference: sets similarity_score and embedding on each item.
 
@@ -106,7 +210,7 @@ def _run_dino(downloaded, anchor_array):
 
     with timed(logger, "rank dino init"):
         proc = get_dino_processor()
-        mdl = get_dino_model()
+        _warm_backend()
 
     def _decode(batch):
         try:
@@ -128,16 +232,15 @@ def _run_dino(downloaded, anchor_array):
     with timed(logger, "rank dino tensorise", batches=len(decoded)):
         prepared = [(batch, inputs) for batch, images in decoded if (inputs := _tensorise(images)) is not None]
 
-    def _forward(inputs):
+    def _safe_forward(inputs):
         try:
-            with torch.inference_mode():
-                return mdl(**inputs).pooler_output
+            return _forward(inputs)
         except Exception as e:
             _drop_batch_error(e)
             return None
 
     with timed(logger, "rank dino forward", batches=len(prepared)):
-        features = [(batch, feats) for batch, inputs in prepared if (feats := _forward(inputs)) is not None]
+        features = [(batch, feats) for batch, inputs in prepared if (feats := _safe_forward(inputs)) is not None]
 
     def _normalise(feats):
         try:
@@ -177,8 +280,8 @@ def _run_clip(successful, downloaded):
     proc = get_clip_processor()
     model = get_clip_model()
     items = successful
-    for start in range(0, len(items), BATCH_SIZE):
-        batch_items = items[start : start + BATCH_SIZE]
+    for start in range(0, len(items), CLIP_BATCH_SIZE):
+        batch_items = items[start : start + CLIP_BATCH_SIZE]
         batch = [(it, by_item[it]) for it in batch_items]
         images = [Image.open(io.BytesIO(blob)).convert("RGB") for (_, blob) in batch]
         inputs = proc(images=images, return_tensors="pt")
@@ -223,17 +326,17 @@ def process_and_rank_pool(
 
 
 def process_and_normalise(image_bytes):
-    """Extracts DINOv2 visual features from a single image (used for the anchor)."""
+    """Extracts DINOv2 visual features from a single image (used for the anchor).
+
+    Uses the SAME configured DINO backend (`torch`/`onnx`) as candidate ranking so the
+    anchor and candidate embeddings stay in one space; greyscale + renormalise unchanged.
+    """
     image_payload = image_bytes.getvalue() if hasattr(image_bytes, "getvalue") else image_bytes
     image = Image.open(io.BytesIO(image_payload)).convert("L").convert("RGB")
     proc = get_dino_processor()
-    mdl = get_dino_model()
     inputs = proc(images=image, return_tensors="pt")
-    with torch.inference_mode():
-        outputs = mdl(**inputs)
-        features = outputs.pooler_output
-        features = features / features.norm(dim=-1, keepdim=True)
-    return features
+    features = _forward(inputs)
+    return features / features.norm(dim=-1, keepdim=True)
 
 
 def get_image_scraper():
