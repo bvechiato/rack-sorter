@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-01**, branch `improve-client-ux` at `63ed8c4` + mobile UX redesign (staged wizard, inferred search type) in the working tree.
+Last verified: **2026-12-02**, `int8-onnx-dino-default`, ONNX Runtime int8 backend for DINOv2 is default, verified against code + `ruff` + full `pytest`.
 
 ## System map
 
@@ -33,7 +33,7 @@ flowchart LR
     subgraph Services["Search + ML services"]
         EV[["Repository"]]
         SEED[["Seed + fallback"]]
-        DN(("DINOv2"))
+        DN(("DINOv2 base\ntorch · onnx"))
         CL(("FashionCLIP"))
         FD[["Feedback + rerank"]]
         PR[["Trait profile"]]
@@ -278,7 +278,7 @@ No auth, sessions, tokens or ownership checks; ids are enumerable (F6). Feedback
 | Vinted guest upload + image-search catalog | `native_search.py` | Seed failure → keyword fallback; page failure → skip page. |
 | Vinted keyword HTML | `scraper.py` | Non-200 → 502. |
 | Vinted image CDN | `rank.py`, `background_clip.py` | Failed downloads skip items; model errors drop a batch or are logged in the background. |
-| DINOv2 / FashionCLIP | `rank.py`, `identifier.py`, `traits.py` | Lazy singletons, warmed at lifespan when `RS_WARM_MODELS=1`. |
+| DINOv2 / FashionCLIP | `rank.py`, `identifier.py`, `traits.py` | Lazy singletons, warmed at lifespan when `RS_WARM_MODELS=1`. DINOv2 `facebook/dinov2-base`, 768-d `pooler_output`, same greyscale + cosine; **default ONNX Runtime int8** `RS_DINO_BACKEND=onnx` + `RS_DINO_ONNX_PATH=/app/data/dinov2-base.int8.onnx` + `RS_DINO_ONNX_PROVIDERS=CPUExecutionProvider` (`RS_DINO_BACKEND=torch` override, `RS_DINO_ORT_INTRA_OP_THREADS`, `RS_DINO_BATCH_SIZE`, fp32 `scripts/export_dino_onnx.py`, dynamic int8 `scripts/quantize_dino_onnx.py`). |
 | SQLite (`RS_DB_PATH`) | repository, `eval_db.py` | Schema owned by Alembic; single-process assumption for in-process caches. |
 | Upload disk (`RS_SAVE_UPLOAD_IMAGES`) | `eval_db.py`, `repository.py` | Dev only; prod stores vectors, not images. |
 
@@ -290,6 +290,7 @@ No auth, sessions, tokens or ownership checks; ids are enumerable (F6). Feedback
 | **F6** | Security | No auth or ownership checks. |
 | **F9** | Trait profile | `/trait-profile` fails only when no candidate has CLIP vectors; a missing anchor gives a neutral radar. |
 | **F10** | Search & ranking | CLIP is backfilled after the response; trait/aesthetic/profile requests before completion fall back to on-demand encoding. |
+| **F11** | DINO inference | Default ONNX Runtime int8 backend needs `onnxruntime` + int8 `.onnx` (`/app/data/dinov2-base.int8.onnx`, `RS_DINO_ONNX_PATH`); Docker auto-creates default artifact once on first start into `app-data`, custom paths not auto-created; numeric output is not bit-identical — keep anchor + candidate embeddings on same backend/precision (re-embed once if numerics differ); `RS_DINO_BACKEND=torch` restores original; int8 needs latency + ranking-agreement check. |
 
 ## Verification & harness
 

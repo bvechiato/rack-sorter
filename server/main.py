@@ -53,10 +53,9 @@ async def lifespan(app: FastAPI):
         # The lazy getters will retry when a request actually needs the model.
         try:
             from service.identifier import get_clip_model, get_concept_embeddings
-            from service.rank import get_dino_model, get_dino_processor
+            from service.rank import warm_dino
 
-            get_dino_processor()
-            get_dino_model()
+            warm_dino()
             get_clip_model()
             get_concept_embeddings()
             logger.info("Models warmed; ready to serve")

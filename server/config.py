@@ -10,6 +10,30 @@ DB_PATH = os.getenv("RS_DB_PATH", "search_eval.db")
 UPLOADS_PATH = os.getenv("RS_UPLOADS_PATH", "service/static/uploads")
 DINO_MODEL_ID = "facebook/dinov2-base"
 CLIP_MODEL_ID = "patrickjohncyh/fashion-clip"
+# DINO inference backend: "onnx" int8 (default) or "torch" override. ONNX Runtime uses the same
+# `facebook/dinov2-base` weights exported + dynamically int8-quantized to `.onnx`; same 768-d
+# `pooler_output`, preprocessing, no-pipeline change. Default artifact `/app/data/dinov2-base.int8.onnx`
+# (`RS_DINO_ONNX_PATH`); `onnxruntime` required. Anchor + candidate embeddings must use SAME
+# backend/precision; re-embed once if numerics differ. `RS_DINO_BACKEND=torch` restores original.
+DINO_BACKEND = os.getenv("RS_DINO_BACKEND", "onnx").strip().lower() or "onnx"
+DINO_ONNX_PATH = os.getenv("RS_DINO_ONNX_PATH", "/app/data/dinov2-base.int8.onnx") or "/app/data/dinov2-base.int8.onnx"
+DINO_ONNX_PROVIDERS = os.getenv("RS_DINO_ONNX_PROVIDERS", "CPUExecutionProvider")
+# ONNX Runtime CPU int8 artifacts + threading; DINO batch only (FashionCLIP stays batch 16).
+DINO_ORT_INTRA_OP_THREADS = int(os.getenv("RS_DINO_ORT_INTRA_OP_THREADS", "0"))  # 0 = ORT default
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    raw = os.getenv(name, str(default)).strip() or str(default)
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer >= 1, got {raw!r}") from exc
+    if value < 1:
+        raise ValueError(f"{name} must be an integer >= 1, got {value}")
+    return value
+
+
+DINO_BATCH_SIZE = _env_positive_int("RS_DINO_BATCH_SIZE", 16)
 CORS_ORIGINS = os.getenv("RS_CORS_ORIGINS", "*")
 # Load the ML models during lifespan instead of on the first request. Off by default
 # so local dev and tests stay fast; the Docker image opts in.
