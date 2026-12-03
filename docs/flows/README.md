@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-03**, anchor-image preview + keyword-field hidden
+Last verified: **2026-12-03** @ 687e435, anchor-image preview + keyword-field hidden
 
 ## System map
 
@@ -82,7 +82,7 @@ flowchart LR
 | [05: Trait profile](#flow-05-trait-profile) | `TraitSheet.tsx`, `state/commands.ts` → `routes/search.py`, `profile.py` |
 | [06: Session state](#flow-06-preferences-and-session-state) | `state/store.tsx`, `state/persistence.ts`, `App.tsx` |
 
-Paths are relative to `client/src/` and `server/`. There are no browser E2E specs; see Verification.
+Source paths are relative to `client/src/` and `server/`; client unit/component tests live in `client/test/`. Browser E2E (Playwright `test/e2e/`) + vitest `test/`; see Verification.
 
 ## Flow 01: Image analysis
 
@@ -256,9 +256,9 @@ flowchart TD
 - The client is store-first: one `AppState` tree, one root reducer, async I/O in commands, UI components send intents only. One status union covers requests; undo has one stage marker.
 - Keyword, sizes, price and conditions persist in `localStorage`; category and colours are session-only and analysis-seeded. Search type (image/keyword) is **inferred** from whether a photo was chosen, not persisted or tabbed. A new search keeps filters but clears results, counter, feedback and profile.
 - No mode tabs. An upload that finishes while a search is starting cannot be sent by a keyword request and does not overwrite the typed keyword or filters.
-- **Anchor-image preview.** On the setup screen, once a photo is picked, `SearchActionBar` shows an image-forward tile; clicking the tile or a separate **View** button opens a lightbox (`role="dialog"`, `aria-modal`, close button, `Esc`/backdrop close, focus in + returned; original local photo; no re-encoding; no zoom) that works even while `analyzing`. Change uses an explicit **Replace** button (and drag & drop an image onto the tile); re-picking the same file is allowed; re-picking is disabled while `analyzing`. Preview is component-local; no app-state, `analysis.uploadId`, server, or persistence changes; nothing is re-triggered; no clear/remove. Before a photo, a "+ photo" target opens the picker (and accepts drag & drop). The previewed copy is the picked `File`, not server-stored bytes; failed analysis does not roll it back. **Kept-upload caveat is preserved; viewing is read-only.**
+- **Anchor-image preview.** On the setup screen, once a photo is picked, `SearchActionBar` shows an image-forward tile; clicking the tile or a separate **View** button opens a lightbox (`role="dialog"`, `aria-modal`, close button, `Esc`/backdrop close, focus in + returned, focus trapped (Tab/Shift+Tab stay inside); original local photo; no re-encoding; no zoom) that works even while `analyzing`. Change uses an explicit **Replace** button (and drag & drop an image onto the tile); re-picking the same file is allowed; re-picking is disabled while `analyzing`. Preview is component-local; no app-state, `analysis.uploadId`, server, or persistence changes; nothing is re-triggered; no clear/remove. Before a photo, a "+ photo" target opens the picker (and accepts drag & drop). The previewed copy is the picked `File`, not server-stored bytes; failed analysis does not roll it back. **Kept-upload caveat is preserved; viewing is read-only.**
 - **Reference image + suggestions side by side.** `App` wraps `SearchActionBar` + `KeywordSuggestions` in a `.reference-row` flex container: reference-image component left, keyword suggestions right; suggestions appear only when shown; `flex-wrap` on narrow screens; no app-state change.
-- **Keyword field hidden when image set.** When a photo is set and a keyword is present, the keyword text field is hidden; keyword still auto-fills (`UPLOAD_SUCCESS` → `confirmedKeyword` = archetype) and is still **required + sent**; keyword-only (no image) still shows the field; **keyword fallback, storage, results label unchanged**; suggestions remain visible + pickable. Suggestions block label is **"Keyword if image search fails"**; chips use scoped `.keyword-chip` (V4; `.chip.selected`, not `.on`) (not "Or try one of these"). (In native image mode keyword does not steer seeding/ranking; it rides along for fallback + label + storage.)
+- **Keyword field hidden when image set.** When a photo is set and a keyword is present, the keyword text field is hidden; keyword still auto-fills (`UPLOAD_SUCCESS` → `confirmedKeyword` = archetype) and is still **required + sent**; keyword-only (no image) still shows the field (explicit `aria-label`); **keyword fallback, storage, results label unchanged**; suggestions remain visible + pickable. Suggestions block label is **"Keyword if image search fails"**; chips use scoped `.keyword-chip` (V4; `.chip.selected`, not `.on`); chips are real `<button type="button">`, keyboard-activatable, `aria-pressed`, `.selected` (not "Or try one of these"). (In native image mode keyword does not steer seeding/ranking; it rides along for fallback + label + storage.)
 - "Edit search" keeps the last results in the search slice; "Back to results" moves the wizard back to them (or the zero-result state) without a new query.
 
 ## Integration & fault map
@@ -308,18 +308,20 @@ CI requires a change here when `server/api/`, `server/main.py` or `client/src/ap
 ```bash
 cd server && .venv/bin/python -m ruff check . && .venv/bin/python -m pytest tests -q
 cd client && npm test && npm run lint && npm run typecheck && npm run build
+# browser E2E (Playwright, mocked app API, no backend):
+cd client && npx playwright install chromium && npm run test:e2e
 ```
 
-Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/tensorise/forward/normalise/score`) and `background clip_backfill`. There is **no browser E2E suite** and no live Vinted calls in pytest; `scripts/verify_native_image_search.py` is an opt-in manual check gated by `RS_ALLOW_LIVE_VINTED=1`.
+Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/tensorise/forward/normalise/score`) and `background clip_backfill`. There is a real-browser **Playwright** suite (`npm run test:e2e`, `client/test/e2e/`, **mocked app API / network boundary only**, no real server/Vinted/ML/DB; `npx playwright install chromium`) alongside vitest jsdom tests; **no live Vinted calls** in pytest or E2E; `scripts/verify_native_image_search.py` is an opt-in manual check gated by `RS_ALLOW_LIVE_VINTED=1`.
 
 | Flow | Closest automated coverage |
 | --- | --- |
-| 01 | `test_smoke.py`, `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `SearchActionBar.test.tsx`, `commands.test.ts` |
-| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `commands.test.ts`, `App.test.tsx` |
-| 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `search.test.ts`, `commands.test.ts` |
-| 04 | `test_traits.py`, `test_aesthetic_scoring.py`, `test_rerank.py`; client `search.test.ts` |
-| 05 | `test_profile.py` |
-| 06 | client `store.test.ts`, `store.integration.test.tsx`, `persistence.test.ts`, `filters.test.ts`, `analysis.test.ts`, `App.test.tsx` |
+| 01 | `test_smoke.py`, `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `test/components/SearchActionBar.test.tsx`, `test/state/commands.test.ts`; E2E `test/e2e/upload.spec.ts`, `test/e2e/upload-lightbox.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/async.spec.ts`, `test/e2e/error.spec.ts`, `test/e2e/mobile.spec.ts` |
+| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `test/state/commands.test.ts`, `test/App.test.tsx`; E2E `test/e2e/setup.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/smoke.spec.ts` |
+| 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `test/state/search.test.ts`, `test/state/commands.test.ts`; E2E `test/e2e/rating-undo.spec.ts`, `test/e2e/trait-sheet.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/error.spec.ts` |
+| 04 | `test_traits.py`, `test_aesthetic_scoring.py`, `test_rerank.py`; client `test/state/search.test.ts`; E2E `test/e2e/style-strip.spec.ts`, `test/e2e/trait-sheet.spec.ts` |
+| 05 | `test_profile.py`; E2E `test/e2e/trait-sheet.spec.ts` |
+| 06 | client `test/state/store.test.ts`, `test/state/store.integration.test.tsx`, `test/state/persistence.test.ts`, `test/state/filters.test.ts`, `test/state/analysis.test.ts`, `test/App.test.tsx`; E2E `test/e2e/persistence.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/keyboard-a11y.spec.ts` |
 
 <details>
 <summary>Manual UI smoke checklist</summary>

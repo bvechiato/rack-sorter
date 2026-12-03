@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { initialSearchState } from './search';
-import { appReducer, createInitialState } from './store';
-import type { TraitProfile } from './types';
+import { initialSearchState } from '../../src/state/search';
+import { appReducer, createInitialState } from '../../src/state/store';
+import type { TraitProfile } from '../../src/state/types';
 
 beforeEach(() => localStorage.clear());
 

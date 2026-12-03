@@ -7,13 +7,13 @@ import {
   rerankBatch,
   searchKeyword,
   undoFeedback,
-} from '../api';
-import * as commands from './commands';
-import { selectSearching, selectUndoPreview } from './search';
-import { appReducer, createInitialState } from './store';
-import type { AppAction, AppState } from './store';
+} from '../../src/api';
+import * as commands from '../../src/state/commands';
+import { selectSearching, selectUndoPreview } from '../../src/state/search';
+import { appReducer, createInitialState } from '../../src/state/store';
+import type { AppAction, AppState } from '../../src/state/store';
 
-vi.mock('../api', () => ({
+vi.mock('../../src/api', () => ({
   analyzeFile: vi.fn(),
   fetchInitial: vi.fn(),
   searchKeyword: vi.fn(),

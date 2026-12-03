@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { filtersReducer, initialFiltersState } from './filters';
-import type { FiltersAction, FiltersState } from './filters';
+import { filtersReducer, initialFiltersState } from '../../src/state/filters';
+import type { FiltersAction, FiltersState } from '../../src/state/filters';
 
 function run(state: FiltersState, ...actions: FiltersAction[]): FiltersState {
   return actions.reduce(filtersReducer, state);

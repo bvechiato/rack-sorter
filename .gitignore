@@ -16,3 +16,11 @@ server/search_eval.db-*
 /docs/*
 !/docs/flows/
 !/docs/flows/**
+
+# Client generated artifacts
+client/.vite/
+client/dist/
+client/playwright-report/
+client/blob-report/
+client/test-results/
+client/test/test-results/
