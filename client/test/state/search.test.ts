@@ -8,9 +8,9 @@ import {
   selectLoading,
   selectSearching,
   selectUndoPreview,
-} from './search';
-import type { SearchAction, SearchState } from './search';
-import type { Item, LastFeedback, TraitProfile } from './types';
+} from '../../src/state/search';
+import type { SearchAction, SearchState } from '../../src/state/search';
+import type { Item, LastFeedback, TraitProfile } from '../../src/state/types';
 
 const QUERY_ID = 7;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analysisReducer, initialAnalysisState } from './analysis';
-import type { AnalysisAction, AnalysisState } from './analysis';
+import { analysisReducer, initialAnalysisState } from '../../src/state/analysis';
+import type { AnalysisAction, AnalysisState } from '../../src/state/analysis';
 
 function run(state: AnalysisState, ...actions: AnalysisAction[]): AnalysisState {
   return actions.reduce(analysisReducer, state);

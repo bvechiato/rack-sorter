@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useFocusTrap } from '../useFocusTrap';
 import type { SearchMode } from '../state/mode';
 
 type Props = {
@@ -16,6 +17,8 @@ const SearchActionBar: React.FC<Props> = ({ mode, confirmedKeyword, setConfirmed
   // Focus target captured in state; restoring focus is the only imperative DOM call left.
   const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(lightboxRef, previewOpen);
 
   // Keep keyword-only search working; hide the keyword field only when an image
   // anchor is actually usable (a photo is set and a keyword is present).
@@ -141,6 +144,7 @@ const SearchActionBar: React.FC<Props> = ({ mode, confirmedKeyword, setConfirmed
           <div className="keyword-wrapper">
             <input
               type="text"
+              aria-label={labelText}
               value={confirmedKeyword}
               onChange={(e) => setConfirmedKeyword(e.target.value)}
               placeholder="striped"
@@ -164,6 +168,8 @@ const SearchActionBar: React.FC<Props> = ({ mode, confirmedKeyword, setConfirmed
             aria-modal="true"
             aria-label="Uploaded image preview"
             className="lightbox"
+            ref={lightboxRef}
+            tabIndex={-1}
             onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closePreview(); } }}
           >
             <button type="button" className="lightbox-close" aria-label="Close preview" onClick={closePreview} autoFocus>

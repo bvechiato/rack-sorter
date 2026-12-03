@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { initialUIState, uiReducer } from './ui';
-import type { UIAction, UIState } from './ui';
+import { initialUIState, uiReducer } from '../../src/state/ui';
+import type { UIAction, UIState } from '../../src/state/ui';
 
 function run(state: UIState, ...actions: UIAction[]): UIState {
   return actions.reduce(uiReducer, state);

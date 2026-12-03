@@ -108,7 +108,7 @@ This architecture keeps responsibilities clean:
   - `npm install`
   - `npm run dev`
 
-`npm run dev` regenerates `client/src/types/api.d.ts` from the running server (`/openapi.json`) and then starts Vite on <http://localhost:3000>. The client proxies `/analyze`, `/fetch_initial`, `/rerank` and `/trait-profile` to the backend on port 8000.
+`npm run dev` regenerates `client/src/types/api.d.ts` from the running server (`/openapi.json`) and then starts Vite on <http://localhost:3000>. The client proxies `/analyze`, `/fetch_initial`, `/search_keyword`, `/rerank`, `/rerank_batch`, `/undo_feedback`, `/feedback`, and `/trait-profile` to the backend on port 8000.
 
 ## Running with Docker
 
@@ -127,8 +127,11 @@ Build **on the machine that will run the container**. `docker compose up --build
 ## Tests
 
 - Server: `cd server && .venv/bin/python -m pytest tests -q`
-- Client: `cd client && npx tsc --noEmit` (there is no client test runner yet)
-- Production build: `cd client && npm run build`
+- Client unit/component/integration (vitest): `cd client && npm test`
+- Client browser E2E (Playwright, mocked app API, no backend): `cd client && npx playwright install chromium && npm run test:e2e`
+- Client typecheck + production build: `cd client && npm run typecheck && npm run build`
+- Client `lint`: `cd client && npm run lint`
+- Type generation (needs a server on `:8000`): `cd client && npm run generate-types`
 
 ---
 

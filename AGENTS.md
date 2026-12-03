@@ -16,7 +16,7 @@ The flow README describes current design decisions and limits, not change histor
 
 Diagram rules: 8–14 nodes per flow, 12–18 for the system map. Short labels; detail goes in Gotchas. Never draw planned behavior as if it exists.
 
-Do not invent E2E coverage. This repository has no browser E2E suite; use the manual checklist and coverage table in `docs/flows/README.md`.
+Do not invent E2E coverage. There is a real-browser **Playwright** suite (`cd client && npm run test:e2e`, `client/test/e2e/`, **mocked app API / network boundary only**, no real server/Vinted/ML/DB; `npx playwright install chromium`) plus **vitest** unit/component/integration tests (`client/test/`, `npm test`); every E2E spec maps to a current real flow. Keep `npm run lint && npm run typecheck && npm run build`, `npm test`, `npm run test:e2e`. The manual checklist and coverage table in `docs/flows/README.md` remain; update the coverage table. CI runs both suites.
 
 Additional repo rules (no import-time side effects, local check commands) remain in `CONTRIBUTING.md`.
 

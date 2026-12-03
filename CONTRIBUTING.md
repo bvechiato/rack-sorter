@@ -12,8 +12,20 @@ This keeps the test suite fast and importable without network access.
 
 ```bash
 cd server && .venv/bin/python -m ruff check . && .venv/bin/python -m pytest tests -q
-cd client && npm run lint && npm run typecheck && npm run build
+cd client && npm run lint && npm run typecheck && npm run build && npm test
 ```
+
+### Browser E2E (Playwright, mocked app API)
+
+```bash
+cd client
+npx playwright install chromium   # once; CI uses `npx playwright install --with-deps chromium`
+npm run test:e2e                  # `playwright test`; `testDir` `test/e2e/`
+```
+
+- Keeps `npm run lint && npm run typecheck && npm run build` and `npm test` (vitest) working; `test:e2e` is **separate**.
+- **Flavor A needs no backend:** the app is built + served locally and **only the HTTP layer** is mocked; no real server/Vinted/ML/DB.
+- `npm test` does not collect `test/e2e/`. Type generation is separate: `npm run generate-types` needs a server on `:8000`.
 
 Or install [pre-commit](https://pre-commit.com) and run `pre-commit install`.
 

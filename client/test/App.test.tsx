@@ -1,9 +1,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import App from './App';
-import { StateProvider, useStore } from './state/store';
-import type { AppAction, AppState } from './state/store';
+import App from '../src/App';
+import { StateProvider, useStore } from '../src/state/store';
+import type { AppAction, AppState } from '../src/state/store';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 

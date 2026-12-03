@@ -3,6 +3,7 @@ import { components } from '../../types/api';
 import { TRAITS, Trait } from '../../static/constants';
 import type { Direction, TraitPicks } from '../../state/types';
 import TraitRadar from './TraitRadar';
+import { useFocusTrap } from '../../useFocusTrap';
 
 type ItemResponse = components['schemas']['ItemResponse'];
 type TraitProfile = components['schemas']['TraitProfileResponse'];
@@ -66,6 +67,7 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
   });
   const [showAxes, setShowAxes] = useState(false);
   const sheetRef = useRef<HTMLElement>(null);
+  useFocusTrap(sheetRef);
   const picks = edit.picks;
   const applying = edit.kind === 'applying';
   const error = edit.kind === 'error' ? edit.message : null;

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { initialFiltersState } from './filters';
-import { readPersistedFilters, writePersistedFilters, writePersistedSearch } from './persistence';
+import { initialFiltersState } from '../../src/state/filters';
+import { readPersistedFilters, writePersistedFilters, writePersistedSearch } from '../../src/state/persistence';
 
 beforeEach(() => localStorage.clear());
 

@@ -1,12 +1,12 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { analyzeFile, fetchInitial, fetchLastFeedback, rerankBatch, searchKeyword } from '../api';
-import { useActions } from './actions';
-import { StateProvider, useStore } from './store';
-import type { AppState } from './store';
+import { analyzeFile, fetchInitial, fetchLastFeedback, rerankBatch, searchKeyword } from '../../src/api';
+import { useActions } from '../../src/state/actions';
+import { StateProvider, useStore } from '../../src/state/store';
+import type { AppState } from '../../src/state/store';
 
-vi.mock('../api', () => ({
+vi.mock('../../src/api', () => ({
   analyzeFile: vi.fn(),
   fetchInitial: vi.fn(),
   searchKeyword: vi.fn(),

@@ -1,8 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SearchMode } from '../state/mode';
-import SearchActionBar from './SearchActionBar';
+import type { SearchMode } from '../../src/state/mode';
+import SearchActionBar from '../../src/components/SearchActionBar';
 
 // Uploads are single-flight: the picker must be unreachable while analysis runs, or two
 // overlapping /analyze calls collapse into the one client-side session slot.
