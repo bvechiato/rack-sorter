@@ -66,21 +66,23 @@ function App() {
               <h1 className="setup-headline">Find something like it.</h1>
               <p className="setup-sub">Add a photo for an image search, or just type a word.</p>
 
-              <SearchActionBar
-                mode={analysis.mode}
-                confirmedKeyword={analysis.confirmedKeyword}
-                setConfirmedKeyword={actions.setConfirmedKeyword}
-                onImageUpload={handleImageUpload}
-                analyzing={analysis.loading}
-              />
-
-              {analysis.mode === 'image' && analysis.showSuggestions && (
-                <KeywordSuggestions
-                  keywords={analysis.suggestedKeywords}
+              <div className="reference-row">
+                <SearchActionBar
+                  mode={analysis.mode}
                   confirmedKeyword={analysis.confirmedKeyword}
-                  onSelectKeyword={actions.selectKeyword}
+                  setConfirmedKeyword={actions.setConfirmedKeyword}
+                  onImageUpload={handleImageUpload}
+                  analyzing={analysis.loading}
                 />
-              )}
+
+                {analysis.mode === 'image' && analysis.showSuggestions && (
+                  <KeywordSuggestions
+                    keywords={analysis.suggestedKeywords}
+                    confirmedKeyword={analysis.confirmedKeyword}
+                    onSelectKeyword={actions.selectKeyword}
+                  />
+                )}
+              </div>
 
               <PreferencesPanel
                 selectedSizes={filters.selectedSizes}

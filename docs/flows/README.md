@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-02**, `int8-onnx-dino-default` @ `af5f480`, ONNX Runtime int8 backend for DINOv2 is default, verified against code + `ruff` + full `pytest`.
+Last verified: **2026-12-03**, anchor-image preview + keyword-field hidden
 
 ## System map
 
@@ -250,6 +250,9 @@ flowchart TD
 - The client is store-first: one `AppState` tree, one root reducer, async I/O in commands, UI components send intents only. One status union covers requests; undo has one stage marker.
 - Keyword, sizes, price and conditions persist in `localStorage`; category and colours are session-only and analysis-seeded. Search type (image/keyword) is **inferred** from whether a photo was chosen, not persisted or tabbed. A new search keeps filters but clears results, counter, feedback and profile.
 - No mode tabs. An upload that finishes while a search is starting cannot be sent by a keyword request and does not overwrite the typed keyword or filters.
+- **Anchor-image preview.** On the setup screen, once a photo is picked, `SearchActionBar` shows an image-forward tile; clicking the tile or a separate **View** button opens a lightbox (`role="dialog"`, `aria-modal`, close button, `Esc`/backdrop close, focus in + returned; original local photo; no re-encoding; no zoom) that works even while `analyzing`. Change uses an explicit **Replace** button (and drag & drop an image onto the tile); re-picking the same file is allowed; re-picking is disabled while `analyzing`. Preview is component-local; no app-state, `analysis.uploadId`, server, or persistence changes; nothing is re-triggered; no clear/remove. Before a photo, a "+ photo" target opens the picker (and accepts drag & drop). The previewed copy is the picked `File`, not server-stored bytes; failed analysis does not roll it back. **Kept-upload caveat is preserved; viewing is read-only.**
+- **Reference image + suggestions side by side.** `App` wraps `SearchActionBar` + `KeywordSuggestions` in a `.reference-row` flex container: reference-image component left, keyword suggestions right; suggestions appear only when shown; `flex-wrap` on narrow screens; no app-state change.
+- **Keyword field hidden when image set.** When a photo is set and a keyword is present, the keyword text field is hidden; keyword still auto-fills (`UPLOAD_SUCCESS` → `confirmedKeyword` = archetype) and is still **required + sent**; keyword-only (no image) still shows the field; **keyword fallback, storage, results label unchanged**; suggestions remain visible + pickable. Suggestions block label is **"Keyword if image search fails"**; chips use scoped `.keyword-chip` (V4; `.chip.selected`, not `.on`) (not "Or try one of these"). (In native image mode keyword does not steer seeding/ranking; it rides along for fallback + label + storage.)
 - "Edit search" keeps the last results in the search slice; "Back to results" moves the wizard back to them (or the zero-result state) without a new query.
 
 ## Integration & fault map
@@ -315,8 +318,8 @@ Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/te
 <details>
 <summary>Manual UI smoke checklist</summary>
 
-1. Start server and client → setup screen: headline, upload tile + keyword field, five marketplace filters always visible, one "Search Vinted" button. No mode tabs.
-2. Upload an image → "Analyzing image…" then suggestion chips appear under the keyword; category/colours show selected in the filters.
+1. Start server and client → setup screen: headline, upload tile + keyword field, five marketplace filters always visible, one "Search Vinted" button. No mode tabs. (Keyword field hides once a photo is set + keyword present; suggestions block labelled "Keyword if image search fails".)
+2. Upload an image → "Analyzing image…" then suggestion chips (V4 `keyword-chip` styling: calmer pill, wrapping, dark-fill selected) appear **side by side with the reference image** (not under the keyword); category/colours show selected in the filters. Picked photo shows as an image-forward tile; **View** (tile or button under **Replace**) opens a lightbox of the original; **Replace** / drag & drop swaps it; keyword field hides.
 3. Search Vinted → results screen with a thin top bar ("N results for …" + Edit); ≤24 cards on native, ordered by Vinted similarity; `background clip_backfill` appears in the log.
 4. Tap a card → item sheet (image/title, "View on Vinted ↗", More/Less, trait table, Done). Tap More/Less → the sheet closes, rerank runs, the bottom bar shows progress.
 5. Rate a third item → rerank reuses the stored pool; a third tap after that fetches page 2.

@@ -8,13 +8,13 @@ type Props = {
 
 const KeywordSuggestions: React.FC<Props> = ({ keywords, confirmedKeyword, onSelectKeyword }) => {
   return (
-    <div style={{ marginBottom: '16px' }}>
-      <label>Or try one of these</label>
+    <div className="keyword-suggestions" style={{ marginBottom: '16px' }}>
+      <label>Keyword if image search fails</label>
       <div className="condition-chips">
         {keywords.map((keyword) => (
           <div
             key={keyword}
-            className={`chip ${confirmedKeyword === keyword ? 'selected' : ''}`}
+            className={`chip keyword-chip ${confirmedKeyword === keyword ? 'selected' : ''}`}
             onClick={() => onSelectKeyword(keyword)}
           >
             {keyword}
