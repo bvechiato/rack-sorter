@@ -97,7 +97,32 @@
     cursor: pointer;
     flex-shrink: 0;
 }
-.upload-zone-btn input { position: absolute; top:0; left:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.upload-zone-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.upload-zone-btn.image-forward { width: 96px; height: 96px; border-style: solid; border-color: #eee; padding: 0; }
+
+/* C3 upload area: image-forward tile + View/Replace + drag & drop */
+.upload-c3 { display: flex; gap: 8px; align-items: stretch; flex-shrink: 0; border-radius: 12px; }
+.upload-c3.dragover { outline: 3px solid var(--accent, #00e5ff); outline-offset: 2px; }
+
+/* Reference image + keyword suggestions side by side */
+.reference-row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.reference-row > :first-child { flex: 0 1 auto; }
+.reference-row .condition-chips { max-width: 320px; }
+.upload-image-set { display: flex; gap: 8px; }
+.upload-actions { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+.replace-btn, .view-btn {
+    min-height: 40px; min-width: 96px; padding: 0 12px;
+    border: 1.5px solid var(--border, #1a1a1a); border-radius: 9px;
+    background: var(--surface); cursor: pointer;
+}
+.replace-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Lightbox preview */
+.lightbox-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.lightbox { position: relative; background: #fff; border-radius: 12px; padding: 12px; max-width: min(92vw, 720px); max-height: 90vh; }
+.lightbox img { display: block; max-width: 100%; max-height: 70vh; border-radius: 8px; }
+.lightbox-close { position: absolute; top: 8px; right: 8px; padding: 4px 10px; border: 1px solid #1a1a1a; border-radius: 8px; background: #fff; cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) { .lightbox { animation: lightbox-in 120ms ease; } @keyframes lightbox-in { from { opacity: 0; } to { opacity: 1; } } }
 
 .analysis-progress {
   display: flex;
