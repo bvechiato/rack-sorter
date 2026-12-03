@@ -91,11 +91,11 @@ Adding a reference photo runs image analysis and seeds the filter panel. No phot
 ```mermaid
 flowchart TD
     U[Upload image] --> A[POST /analyze]
-    A --> C[CLIP tags + anchor vectors]
-    A --> NU[Guest upload query image]
+    A --> C[FashionCLIP tags + DINO + CLIP vectors]
+    A --> NU[Best-effort guest upload query image]
     NU --> NID[(Vinted image id)]
-    NU -. failure .-> KF[Keyword fallback]
-    C --> S[(Upload + vectors + id)]
+    NU -. failure .-> KF[Keyword fallback, RS_SEED_MODE=keyword]
+    C --> S[(upload_id + DINO + CLIP + image id)]
     NID --> S
     KF --> S
     S --> K[Seed keyword / colour / category]
@@ -122,21 +122,24 @@ flowchart TD
     Q -- image id --> V[(Vinted)]
     K -- search_text --> V
     V --> P[Parse RSC or HTML]
-    P -- image --> D[DINO batch 16, rank by cosine]
-    P -- keyword --> O[Keep scrape order, score 1.0]
-    D --> S[(Persist full pool + query_id)]
-    O --> S
-    S --> G[Return top 24 in current order]
-    S -. background .-> C[CLIP backfill by query_id]
-    Q -. failure .-> ERR[Upstream / batch error]
+    P -- image --> D[DINO batch RS_DINO_BATCH_SIZE, rank by cosine, upload anchor]
+    P -- keyword --> O[Keep scrape order, score 1.0, DINO still computed, no upload]
+    D --> POOL[(Persist full processed pool + query_id, drops not saved)]
+    O --> POOL
+    POOL --> VO[Native image first 24: Vinted score, stable, scoreless last, not rerank]
+    POOL --> KO[Keyword first 24: scrape order]
+    VO --> G[Return top 24, full pool retained, rerank all]
+    KO --> G
+    POOL -. background .-> C[CLIP backfill by query_id, after response, F10]
+    Q -. failure .-> ERR[Upstream error, failed downloads + DINO batch drops omitted]
 ```
 
 **Design decisions**
 
-- Native search sends `search_by_image_id` plus filters (keyword dropped); `/search_keyword` sends `search_text`. Filters may be ignored by Vinted; there is no local re-filtering. The keyword scraper preserves Vinted's parse order while deduplicating, so the first 24 are deterministic.
-- Image mode computes DINO vectors and ranks the whole pool by cosine against the upload. `/search_keyword` also computes DINO vectors for later feedback but keeps scrape order and a neutral score (1.0) before any feedback, and stores `queries.upload_id = NULL`.
+- Native search sends `search_by_image_id` plus filters; `/search_keyword` sends `search_text`. Filters may be ignored by Vinted; there is no local re-filtering. The keyword scraper preserves Vinted's parse order while deduplicating; failed image downloads and dropped DINO batches can still remove items, so first-24 determinism holds for the scraper, not guaranteed final output under failures.
+- Image mode computes DINO vectors for downloaded candidates whose batch succeeds and ranks that processed pool by cosine against the upload. `/search_keyword` also computes DINO vectors for later feedback but keeps scrape order and a neutral score (1.0) before any feedback, and stores `queries.upload_id = NULL`. Failed downloads and `DINO batch failed` drops are not persisted.
 - The query row is written synchronously and its `query_id` is returned to the client; CLIP vectors are backfilled in the background after the response (F10).
-- Every response is capped to 24 items; the stored pool stays complete and reranking always uses all of it. Only the initial native response orders items by Vinted's ordinal score **within that one response only** — never across pages, never exposed to the client, never used in a rerank. Keyword responses keep scrape order before feedback and rerank order afterwards.
+- Every response is capped to 24 items; the cap applies only at the HTTP boundary, stored processed pool is complete, and reranking always uses all stored items. Only the initial native `/fetch_initial` response orders items by Vinted's `vinted_search_score` **within that one response only** — stable descending, scoreless last, not across pages, never exposed to the client, never used in a rerank. Keyword responses keep scrape order before feedback and rerank order afterwards.
 
 ## Flow 03: Feedback and undo
 
@@ -159,13 +162,14 @@ sequenceDiagram
     else feedback
         FB->>DB: insert event(s) for query
         Note over UI: 3rd tap: first native rerank reuses pool, later ones fetch a page
-        FB->>V: fetch next page (pages 2–8)
+        FB->>V: fetch next page (pages 2–8), fail-soft
         V-->>FB: listings
         FB->>ML: rank and insert unseen
     end
     FB->>DB: read query pool + full feedback history
+    Note over DB,ML: replay full history, last-write-wins, undo pool unchanged
     FB->>ML: rerank with anchor or pool mean
-    ML-->>UI: capped pool (≤24)
+    ML-->>UI: capped pool (≤24), rerank order
     Note over FB: cursor is in-process (F5)
 ```
 
@@ -191,8 +195,10 @@ sequenceDiagram
     UI->>API: physical events on Done
     API->>ML: rerank (query_id)
     ML-->>UI: capped pool
-    Note over ML: aesthetic: last write wins per phrase, absolute, no clicked item
-    Note over ML: physical: last write wins per item + concept; anchor or pool-mean CLIP
+    Note over UI,API: physical closed vocabulary, queued until Done, Less/More similar, aesthetic immediate
+    Note over ML: aesthetic: last write wins per phrase, absolute, no clicked item, aesthetic not visual intent
+    Note over ML: physical: last write wins per item + concept, anchor or pool-mean CLIP, separate CLIP lane
+    Note over ML: flat axes, blank phrases + missing vectors skipped, keyword pool-mean CLIP, neutral tie-break
 ```
 
 **Design decisions**
