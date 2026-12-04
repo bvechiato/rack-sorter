@@ -32,21 +32,27 @@ def prepare_native_seed(upload_id: int, image_bytes: bytes, content_type: str) -
         )
 
 
-def build_ranked_pool(request, keyword_mode: bool = False) -> tuple[list[SearchItem], str]:
-    """Fetch candidates from the selected seed source and rank them locally."""
+def build_ranked_pool(
+    request, keyword_mode: bool = False, upload_id: int | None = None
+) -> tuple[list[SearchItem], str]:
+    """Fetch candidates from the selected seed source and rank them locally.
+
+    ``upload_id`` comes from the session row (the request body carries no upload
+    field); it selects native image seeding and the visual anchor.
+    """
     with timed(logger, "seed total"):
         with timed(logger, "seed candidates"):
-            items, query_params = _fetch_candidates(request, keyword_mode)
-        ranked = process_and_rank_pool(
-            items, upload_id=getattr(request, "uploadId", None), keyword_mode=keyword_mode
-        )
+            items, query_params = _fetch_candidates(request, keyword_mode, upload_id)
+        ranked = process_and_rank_pool(items, upload_id=upload_id, keyword_mode=keyword_mode)
     return ranked, query_params
 
 
-def _fetch_candidates(request, keyword_mode: bool = False) -> tuple[list[SearchItem], str]:
+def _fetch_candidates(
+    request, keyword_mode: bool = False, upload_id: int | None = None
+) -> tuple[list[SearchItem], str]:
     if get_seed_mode() == "native" and not keyword_mode:
         try:
-            image_id = get_search_by_image_id(request.uploadId)
+            image_id = get_search_by_image_id(upload_id)
             if image_id:
                 native_params = f"search_by_image_id={image_id}"
                 filters = build_query_params(request, include_keyword=False)
@@ -56,7 +62,7 @@ def _fetch_candidates(request, keyword_mode: bool = False) -> tuple[list[SearchI
         except Exception as exc:
             logger.warning(
                 "Native image seeding failed for upload %s: %s; falling back to keyword scraper",
-                request.uploadId,
+                upload_id,
                 exc,
             )
 

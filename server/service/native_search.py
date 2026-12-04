@@ -6,6 +6,7 @@ source; the keyword scraper in ``service.scraper`` stays as the deprecated fallb
 """
 
 import logging
+import os
 import re
 from dataclasses import dataclass
 from typing import Optional
@@ -17,8 +18,10 @@ from dtos import SearchItem
 
 logger = logging.getLogger(__name__)
 
-VINTED_HOST = "https://www.vinted.co.uk"
-API_HOST = "https://api.vinted.co.uk"
+# Hosts can be overridden (e.g. `RS_VINTED_HOST=http://127.0.0.1:PORT` for the hermetic
+# E2E stub server); defaults are production Vinted.
+VINTED_HOST = os.getenv("RS_VINTED_HOST", "https://www.vinted.co.uk")
+API_HOST = os.getenv("RS_VINTED_API_HOST", "https://api.vinted.co.uk")
 IMPERSONATE = "chrome124"
 UPLOAD_PATH = "/images/public/api/v2/images"
 CATALOG_PATH = "/catalog"

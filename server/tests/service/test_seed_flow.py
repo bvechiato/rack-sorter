@@ -56,7 +56,7 @@ def test_native_seed_builds_params_without_search_text(monkeypatch):
     monkeypatch.setattr(seed_flow, "fetch_image_search_page", fake_fetch)
     monkeypatch.setattr(seed_flow, "scrape_vinted_pool", lambda params: pytest.fail("keyword scraper must not run"))
 
-    items, params = seed_flow.build_ranked_pool(_request(maxPrice="50"))
+    items, params = seed_flow.build_ranked_pool(_request(maxPrice="50"), upload_id=7)
 
     assert params == "search_by_image_id=06_abc&price_to=50&currency=GBP"
     assert "search_text" not in params
@@ -73,7 +73,7 @@ def test_fetch_candidates_returns_a_list_for_native_items(monkeypatch):
         lambda params: NativePage(items={_item("a"), _item("b")}, total_pages=2),
     )
 
-    items, params = seed_flow._fetch_candidates(_request())
+    items, params = seed_flow._fetch_candidates(_request(), upload_id=7)
 
     assert isinstance(items, list)
     assert {item.url for item in items} == {"a", "b"}
@@ -97,7 +97,7 @@ def test_failed_native_seed_falls_back_to_keyword_scraper(monkeypatch):
 
     monkeypatch.setattr(seed_flow, "scrape_vinted_pool", fake_scrape)
 
-    items, params = seed_flow.build_ranked_pool(_request())
+    items, params = seed_flow.build_ranked_pool(_request(), upload_id=7)
 
     assert params.startswith("search_text=blue+dress")
     assert len(items) == 1
@@ -110,7 +110,7 @@ def test_missing_image_id_falls_back_without_native_request(monkeypatch):
     monkeypatch.setattr(seed_flow, "fetch_image_search_page", lambda params: pytest.fail("no image id, no native call"))
     monkeypatch.setattr(seed_flow, "scrape_vinted_pool", lambda params: [_item()])
 
-    items, params = seed_flow.build_ranked_pool(_request())
+    items, params = seed_flow.build_ranked_pool(_request(), upload_id=7)
 
     assert len(items) == 1
     assert params.startswith("search_text=")
@@ -122,7 +122,7 @@ def test_keyword_mode_never_looks_up_an_image_id(monkeypatch):
     monkeypatch.setattr(seed_flow, "get_search_by_image_id", lambda uid: pytest.fail("keyword mode skips native"))
     monkeypatch.setattr(seed_flow, "scrape_vinted_pool", lambda params: [_item()])
 
-    items, params = seed_flow.build_ranked_pool(_request())
+    items, params = seed_flow.build_ranked_pool(_request(), upload_id=7)
 
     assert len(items) == 1
     assert params.startswith("search_text=")
@@ -149,7 +149,7 @@ def test_image_request_passes_the_upload_id_to_ranking(monkeypatch):
     monkeypatch.setattr(seed_flow, "get_seed_mode", lambda: "keyword")
     monkeypatch.setattr(seed_flow, "scrape_vinted_pool", lambda params: [_item()])
 
-    seed_flow.build_ranked_pool(_request())
+    seed_flow.build_ranked_pool(_request(), upload_id=7)
 
     assert seen == {"upload_id": 7, "keyword_mode": False}
 

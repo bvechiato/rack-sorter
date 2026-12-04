@@ -6,6 +6,7 @@ module stays intact as the fallback if image uploads stop working, and for
 """
 
 import logging
+import os
 import re
 
 from bs4 import BeautifulSoup
@@ -15,6 +16,9 @@ from fastapi import HTTPException
 from dtos import SearchItem
 
 logger = logging.getLogger(__name__)
+
+# Overridable for the hermetic E2E stub server; defaults to production Vinted.
+VINTED_HOST = os.getenv("RS_VINTED_HOST", "https://www.vinted.co.uk")
 
 
 def build_query_params(request, include_keyword: bool = True) -> str:
@@ -59,7 +63,7 @@ def scrape_vinted_pool(query_params: str) -> list[SearchItem]:
     searches. A list (with a set only for dedupe) makes the first-24 window deterministic.
     """
 
-    url = f"https://www.vinted.co.uk/catalog?&{query_params}"
+    url = f"{VINTED_HOST}/catalog?&{query_params}"
 
     logger.debug("Target Scraping URL Generated: %s", url)
 
@@ -90,7 +94,7 @@ def scrape_vinted_pool(query_params: str) -> list[SearchItem]:
                 title = img_tag.get("alt", "Secondhand Item")
 
                 if img_url and "images1.vinted.net" in img_url:
-                    full_href = href if href.startswith("http") else f"https://www.vinted.co.uk{href}"
+                    full_href = href if href.startswith("http") else f"{VINTED_HOST}{href}"
 
                     if full_href in seen_urls:
                         continue
