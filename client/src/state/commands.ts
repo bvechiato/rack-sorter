@@ -24,15 +24,12 @@ export type Command = (context: CommandContext) => Promise<void>;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 interface SessionRef {
-  queryId: number;
-  uploadId: number | null;
+  sessionToken: string;
 }
 
 function requireSession(state: AppState): SessionRef {
-  if (!state.search.queryId) throw new Error('Run a search before giving feedback.');
-  // The upload comes from the active search session, never from the shared analysis
-  // slice: an upload that finishes while keyword mode is active stays image-only.
-  return { queryId: state.search.queryId, uploadId: state.search.uploadId };
+  if (!state.search.sessionToken) throw new Error('Run a search before giving feedback.');
+  return { sessionToken: state.search.sessionToken };
 }
 
 export function analyzeImage(file: File | null): Command {
@@ -45,7 +42,7 @@ export function analyzeImage(file: File | null): Command {
     dispatch({ type: 'UPLOAD_START' });
     try {
       const data = await analyzeFile(file);
-      dispatch({ type: 'UPLOAD_SUCCESS', uploadId: data.upload_id, analysis: data.analysis });
+      dispatch({ type: 'UPLOAD_SUCCESS', uploadToken: data.token, analysis: data.analysis });
     } catch (err) {
       dispatch({ type: 'UPLOAD_FAILURE' });
       throw err instanceof Error ? err : new Error('Image analysis failed');
@@ -53,15 +50,15 @@ export function analyzeImage(file: File | null): Command {
   };
 }
 
-/** Undo preview is fetched after a search creates a query, for either mode. */
+/** Undo preview is fetched after a search creates a session, for either mode. */
 export function fetchLastFeedback(ref: SessionRef): (context: Pick<CommandContext, 'dispatch'>) => Promise<void> {
   return async ({ dispatch }) => {
     try {
-      const event = await apiFetchLastFeedback(ref.queryId);
-      dispatch({ type: 'LAST_FEEDBACK_RECEIVED', event: event ?? null, queryId: ref.queryId });
+      const event = await apiFetchLastFeedback(ref.sessionToken);
+      dispatch({ type: 'LAST_FEEDBACK_RECEIVED', event: event ?? null, sessionToken: ref.sessionToken });
     } catch {
-      // No feedback to undo: hide the undo button.
-      dispatch({ type: 'LAST_FEEDBACK_RECEIVED', event: null, queryId: ref.queryId });
+      // No feedback to undo (or an expired session): hide the undo button.
+      dispatch({ type: 'LAST_FEEDBACK_RECEIVED', event: null, sessionToken: ref.sessionToken });
     }
   };
 }
@@ -69,10 +66,10 @@ export function fetchLastFeedback(ref: SessionRef): (context: Pick<CommandContex
 export function search(): Command {
   return async ({ state, dispatch }) => {
     const keyword = state.analysis.confirmedKeyword;
-    const uploadId = state.analysis.uploadId;
+    // An analysed photo yields the upload-phase token; its presence infers image mode.
+    const uploadToken = state.analysis.uploadToken;
     const filters = state.filters;
-    // No mode toggle: search type is inferred from what the user did. A chosen photo => image search, otherwise keyword.
-    const mode = uploadId ? 'image' : 'keyword';
+    const mode = uploadToken ? 'image' : 'keyword';
 
     if (!keyword.trim()) throw new Error('Please provide or parse a lookup keyword first.');
     const price = Number(filters.maxPrice);
@@ -93,15 +90,15 @@ export function search(): Command {
       };
       const poolData = mode === 'keyword'
         ? await searchKeyword(common)
-        : await fetchInitial({ ...common, uploadId: uploadId as number });
+        : await fetchInitial(common, uploadToken);
       console.log(`[INFO] Sending scrape request with filters: ${JSON.stringify(common)}`);
       dispatch({
         type: 'SCRAPE_SUCCESS',
         pool: poolData.pool || [],
-        queryId: poolData.query_id,
-        uploadId: mode === 'keyword' ? null : uploadId,
+        sessionToken: poolData.token,
+        uploadToken: mode === 'keyword' ? null : uploadToken,
       });
-      await fetchLastFeedback({ queryId: poolData.query_id, uploadId })({ dispatch });
+      await fetchLastFeedback({ sessionToken: poolData.token })({ dispatch });
     } catch (err) {
       dispatch({ type: 'REQUEST_FAILED' });
       throw err instanceof Error ? err : new Error('Failed fetching items with the chosen keyword.');
@@ -120,11 +117,9 @@ export function rerank(itemUrl: string, feedbackType: Direction, concept?: Trait
 
     try {
       const rankedData = await rerankBatch({
-        query_id: ref.queryId,
-        upload_id: ref.uploadId ?? undefined,
         feedback: [{ item_url: itemUrl, feedback_type: feedbackType, concept: concept ?? null }],
         fetch_more: willFetch,
-      });
+      }, ref.sessionToken);
       const common = { pool: rankedData.pool || [], eventsCount, fetchMore: willFetch };
       if (concept) {
         dispatch({ type: 'TRAIT_FEEDBACK_SUCCESS', ...common, itemUrl, concept, feedbackType });
@@ -153,12 +148,7 @@ export function applyTraitPicks(itemUrl: string, picks: TraitPicks): Command {
     const willFetch = shouldFetchMore(state.search.feedbacksSinceFetch, eventsCount);
     dispatch({ type: 'RERANK_START', fetchMore: willFetch });
     try {
-      const rankedData = await rerankBatch({
-        query_id: ref.queryId,
-        upload_id: ref.uploadId ?? undefined,
-        feedback,
-        fetch_more: willFetch,
-      });
+      const rankedData = await rerankBatch({ feedback, fetch_more: willFetch }, ref.sessionToken);
       dispatch({
         type: 'TRAIT_PICKS_SUCCESS',
         pool: rankedData.pool || [],
@@ -196,8 +186,6 @@ export function toggleAesthetic(phrase: string): Command {
 
     try {
       const rankedData = await rerankBatch({
-        query_id: ref.queryId,
-        upload_id: ref.uploadId ?? undefined,
         feedback: [
           {
             item_url: GLOBAL_FEEDBACK_ITEM_URL,
@@ -206,7 +194,7 @@ export function toggleAesthetic(phrase: string): Command {
           },
         ],
         fetch_more: willFetch,
-      });
+      }, ref.sessionToken);
       dispatch({
         type: 'AESTHETIC_SUCCESS',
         pool: rankedData.pool || [],
@@ -226,18 +214,14 @@ export function toggleAesthetic(phrase: string): Command {
 export function confirmUndo(): Command {
   return async ({ state, dispatch }) => {
     const ref = requireSession(state);
-    dispatch({ type: 'UNDO_START', queryId: ref.queryId });
+    dispatch({ type: 'UNDO_START', sessionToken: ref.sessionToken });
     try {
-      const rankedData = await undoFeedback({
-        query_id: ref.queryId,
-        upload_id: ref.uploadId ?? undefined,
-        fetch_more: false,
-      });
-      dispatch({ type: 'UNDO_SUCCESS', pool: rankedData.pool || [], queryId: ref.queryId });
+      const rankedData = await undoFeedback(ref.sessionToken);
+      dispatch({ type: 'UNDO_SUCCESS', pool: rankedData.pool || [], sessionToken: ref.sessionToken });
       await fetchLastFeedback(ref)({ dispatch });
     } catch (err: any) {
       // Reopen the confirmation so the user can retry or cancel.
-      dispatch({ type: 'UNDO_ERROR', queryId: ref.queryId });
+      dispatch({ type: 'UNDO_ERROR', sessionToken: ref.sessionToken });
       throw new Error(err?.message || 'Undo failed');
     }
   };
@@ -256,12 +240,12 @@ export function loadTraitProfile(itemUrl?: string): Command {
     const ref = requireSession(state);
     dispatch({ type: 'PROFILE_LOAD_START' });
     try {
-      const profile = await fetchTraitProfile(ref.queryId, ref.uploadId, itemUrl);
-      dispatch({ type: 'PROFILE_LOAD_SUCCESS', profile, queryId: ref.queryId });
+      const profile = await fetchTraitProfile(ref.sessionToken, itemUrl);
+      dispatch({ type: 'PROFILE_LOAD_SUCCESS', profile, sessionToken: ref.sessionToken });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Trait profile unavailable';
       console.warn('[WARN] Trait profile failed:', message);
-      dispatch({ type: 'PROFILE_LOAD_ERROR', message, queryId: ref.queryId });
+      dispatch({ type: 'PROFILE_LOAD_ERROR', message, sessionToken: ref.sessionToken });
     }
   };
 }

@@ -16,6 +16,7 @@ TABLES = {
     "search_items",
     "clip_tags",
     "rerank_feedback",
+    "sessions",
 }
 
 
@@ -110,6 +111,43 @@ def test_0004_backfills_feedback_with_the_newest_query_per_upload(tmp_path, monk
     assert "ix_rerank_feedback_query_id" in indexes
     assert rows == {"u-old": 2, "u-new": 2, "u-other": 3}
     assert version == ScriptDirectory.from_config(cfg).get_current_head()
+
+
+def test_0005_creates_sessions_without_backfilling_legacy_rows(tmp_path, monkeypatch):
+    db = tmp_path / "sessions.db"
+    monkeypatch.setattr(config, "DB_PATH", str(db))
+    cfg = _alembic_config()
+
+    command.upgrade(cfg, "0004")
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO user_uploads (id) VALUES (1)")
+        conn.execute("INSERT INTO queries (id, upload_id, search_keyword) VALUES (1, 1, 'old')")
+
+    command.upgrade(cfg, "head")
+
+    with sqlite3.connect(db) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
+        indexes = {row[1] for row in conn.execute("PRAGMA index_list(sessions)")}
+        sessions = list(conn.execute("SELECT token_hash, page_cursor, first_fetch_skipped FROM sessions"))
+        version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+
+    assert {
+        "id",
+        "token_hash",
+        "upload_id",
+        "query_id",
+        "page_cursor",
+        "first_fetch_skipped",
+        "created_at",
+        "last_seen_at",
+        "revoked_at",
+    } <= columns
+    assert "ix_sessions_token_hash" in indexes
+    assert sessions == []  # legacy uploads/queries stay unreachable by token
+    assert version == ScriptDirectory.from_config(cfg).get_current_head()
+
+    command.downgrade(cfg, "0004")
+    assert "sessions" not in _db_tables(db)
 
 
 def test_app_startup_applies_migrations(tmp_path, monkeypatch):

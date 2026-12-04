@@ -6,9 +6,27 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from api.models import FetchInitialRequest, KeywordSearchRequest, RerankRequest
+from api.models import FetchInitialRequest, FetchInitialResponse, KeywordSearchRequest, RerankRequest
 from api.routes import analyze, search
-from dtos import QueryDTO, SearchItem
+from api.tokens import hash_token
+from dtos import QueryDTO, SearchItem, SessionDTO
+from model.repository.session import UnknownTokenError
+
+TOKEN = "rs_test_token"
+
+
+def _session(*, session_id=1, query_id=99, upload_id=None):
+    return SessionDTO(
+        id=session_id,
+        token_hash=hash_token(TOKEN),
+        upload_id=upload_id,
+        query_id=query_id,
+    )
+
+
+def _stub_session(monkeypatch, session):
+    monkeypatch.setattr(search, "get_session_by_token_hash", lambda token_hash: session)
+
 
 ANALYSIS = {
     "archetype": "dress",
@@ -19,9 +37,8 @@ ANALYSIS = {
 }
 
 
-def _request(**overrides):
-    fields = dict(
-        uploadId=7,
+def _request():
+    return FetchInitialRequest(
         keyword="blue dress",
         selectedSizes="",
         selectedCategory="",
@@ -29,8 +46,6 @@ def _request(**overrides):
         maxPrice="",
         selectedConditions="",
     )
-    fields.update(overrides)
-    return FetchInitialRequest(**fields)
 
 
 def _keyword_request():
@@ -52,6 +67,7 @@ def _background_tasks(tasks):
 def test_fetch_initial_delegates_to_seed_flow(monkeypatch):
     item = SearchItem(title="Blue dress", url="https://www.vinted.co.uk/items/1")
     seen = {}
+    _stub_session(monkeypatch, _session(upload_id=7, query_id=None))
 
     def fake_build(request):
         seen["request"] = request
@@ -64,14 +80,16 @@ def test_fetch_initial_delegates_to_seed_flow(monkeypatch):
     monkeypatch.setattr(search, "build_ranked_pool", fake_build)
     monkeypatch.setattr(search, "save_query_to_db", fake_save)
     monkeypatch.setattr(search, "reset_page_cursor", lambda query_id: seen.update(cursor=query_id))
+    monkeypatch.setattr(search, "attach_query", lambda session_id, query_id: seen.update(attach=(session_id, query_id)))
     tasks = []
 
-    response = asyncio.run(search.fetch_initial(_background_tasks(tasks), _request()))
+    response = asyncio.run(search.fetch_initial(_background_tasks(tasks), _request(), TOKEN))
 
     assert seen["request"] == _request()
     assert seen["save"] == (7, "blue+dress", "search_by_image_id=06_abc", [item])
+    assert seen["attach"] == (1, 99)
     assert seen["cursor"] == 99
-    assert response.query_id == 99
+    assert response.token == TOKEN
     assert [pool_item.title for pool_item in response.pool] == ["Blue dress"]
     # The query is saved synchronously; only CLIP backfill remains in the background.
     assert len(tasks) == 1
@@ -90,6 +108,7 @@ def test_fetch_initial_caps_native_response_but_saves_the_full_pool(monkeypatch)
         for n in range(30)
     ]
     saved = {}
+    _stub_session(monkeypatch, _session(upload_id=7, query_id=None))
 
     def fake_save(upload_id, keyword, query_params, items):
         saved["items"] = items
@@ -98,19 +117,20 @@ def test_fetch_initial_caps_native_response_but_saves_the_full_pool(monkeypatch)
     monkeypatch.setattr(search, "build_ranked_pool", lambda request: (items, "search_by_image_id=06_abc"))
     monkeypatch.setattr(search, "save_query_to_db", fake_save)
     monkeypatch.setattr(search, "reset_page_cursor", lambda query_id: None)
+    monkeypatch.setattr(search, "attach_query", lambda session_id, query_id: None)
     tasks = []
 
-    response = asyncio.run(search.fetch_initial(_background_tasks(tasks), _request()))
+    response = asyncio.run(search.fetch_initial(_background_tasks(tasks), _request(), TOKEN))
 
     assert len(response.pool) == 24
     assert response.pool[0].url == "u0"
     assert response.pool[-1].url == "u23"
-    assert response.query_id == 11
+    assert response.token == TOKEN
     assert saved["items"] is items  # persistence still receives all 30 items
 
 
-def test_search_keyword_needs_no_upload_and_returns_query_id(monkeypatch):
-    """Keyword-only search: no upload, no Vinted ordering, query_id usable immediately."""
+def test_search_keyword_creates_a_session_without_an_upload(monkeypatch):
+    """Keyword-only search: no upload, no Vinted ordering, token usable immediately."""
     items = [
         SearchItem(
             title=f"item {n}",
@@ -133,6 +153,14 @@ def test_search_keyword_needs_no_upload_and_returns_query_id(monkeypatch):
     monkeypatch.setattr(search, "build_ranked_pool", fake_build)
     monkeypatch.setattr(search, "save_query_to_db", fake_save)
     monkeypatch.setattr(search, "reset_page_cursor", lambda query_id: seen.update(cursor=query_id))
+    monkeypatch.setattr(search, "new_token", lambda: TOKEN)
+    monkeypatch.setattr(
+        search,
+        "create_session",
+        lambda token_hash, upload_id=None, query_id=None: seen.update(
+            session=(token_hash, upload_id, query_id)
+        ),
+    )
 
     real_display = search.display_items
 
@@ -151,29 +179,58 @@ def test_search_keyword_needs_no_upload_and_returns_query_id(monkeypatch):
     assert seen["saved"][3] is items  # the full pool is persisted
     assert seen["cursor"] == 123
     assert seen["display"][2] is False
-    assert response.query_id == 123
+    assert seen["session"] == (hash_token(TOKEN), None, 123)
+    assert response.token == TOKEN
     assert len(response.pool) == 24
     assert [item.url for item in response.pool] == [f"u{n}" for n in range(24)]
     assert tasks == [(search.backfill_clip_for_query, (123,))]
 
 
-@pytest.mark.parametrize("upload_id", [0, -1])
-def test_fetch_initial_rejects_non_positive_upload(monkeypatch, upload_id):
+def test_fetch_initial_requires_a_session_token(monkeypatch):
     def fail(*args, **kwargs):
-        pytest.fail("a search without a valid upload must be rejected before any work")
+        pytest.fail("a search without a token must be rejected before any work")
 
     monkeypatch.setattr(search, "build_ranked_pool", fail)
     monkeypatch.setattr(search, "save_query_to_db", fail)
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(search.fetch_initial(_background_tasks([]), _request(uploadId=upload_id)))
+        asyncio.run(search.fetch_initial(_background_tasks([]), _request(), None))
 
-    assert exc.value.status_code == 422
-    assert "uploadId" in exc.value.detail
+    assert exc.value.status_code == 401
+    assert "token" in exc.value.detail
+
+
+def test_fetch_initial_rejects_an_unknown_token(monkeypatch):
+    def fail(*args, **kwargs):
+        pytest.fail("an unknown token must be rejected before any work")
+
+    def missing(token_hash):
+        raise UnknownTokenError("no active session for that token")
+
+    monkeypatch.setattr(search, "get_session_by_token_hash", missing)
+    monkeypatch.setattr(search, "build_ranked_pool", fail)
+    monkeypatch.setattr(search, "save_query_to_db", fail)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(search.fetch_initial(_background_tasks([]), _request(), "rs_unknown"))
+
+    assert exc.value.status_code == 401
+    assert "invalid or revoked" in exc.value.detail
+
+
+def test_fetch_initial_rejects_a_session_without_an_upload(monkeypatch):
+    _stub_session(monkeypatch, _session(upload_id=None, query_id=None))
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(search.fetch_initial(_background_tasks([]), _request(), TOKEN))
+
+    assert exc.value.status_code == 401
+    assert "no upload" in exc.value.detail
 
 
 def test_resolve_session_takes_the_upload_from_the_query_row(monkeypatch):
-    """A query id always wins; the request's upload id must never become an anchor."""
+    """The upload anchor always comes from the query row, never from the request."""
+    _stub_session(monkeypatch, _session(query_id=7, upload_id=None))
     monkeypatch.setattr(
         search,
         "get_query_by_id",
@@ -181,36 +238,31 @@ def test_resolve_session_takes_the_upload_from_the_query_row(monkeypatch):
             id=query_id, search_keyword="blue", query_params="search_text=blue+dress", upload_id=None
         ),
     )
-    monkeypatch.setattr(
-        search,
-        "get_query_by_upload_id",
-        lambda upload_id: pytest.fail("a query id resolves the session on its own"),
-    )
 
-    assert search._resolve_session(7, 6) == (7, None)
+    assert search._resolve_session(TOKEN) == (7, None)
 
 
-def test_resolve_session_accepts_an_upload_id_and_caps_the_key(monkeypatch):
-    monkeypatch.setattr(
-        search,
-        "get_query_by_upload_id",
-        lambda upload_id: QueryDTO(id=7, search_keyword="blue", query_params=None, upload_id=upload_id),
-    )
-    monkeypatch.setattr(search, "get_query_by_id", lambda query_id: pytest.fail("no query id given"))
+def test_resolve_session_rejects_a_session_without_a_query(monkeypatch):
+    _stub_session(monkeypatch, _session(query_id=None, upload_id=6))
 
-    assert search._resolve_session(None, 6) == (7, 6)
-
-
-def test_resolve_session_requires_one_key():
     with pytest.raises(HTTPException) as exc:
-        search._resolve_session(None, None)
+        search._resolve_session(TOKEN)
 
-    assert exc.value.status_code == 422
-    assert "query_id or upload_id" in exc.value.detail
+    assert exc.value.status_code == 401
+    assert "no search query" in exc.value.detail
 
 
-def test_rerank_ignores_a_carried_upload_id_for_a_keyword_session(monkeypatch):
-    """Even if the client sends an upload id, a keyword query keeps no image anchor."""
+def test_resolve_session_requires_a_token():
+    with pytest.raises(HTTPException) as exc:
+        search._resolve_session(None)
+
+    assert exc.value.status_code == 401
+    assert "session token is required" in exc.value.detail
+
+
+def test_rerank_uses_the_session_query_and_its_query_row_anchor(monkeypatch):
+    """A keyword query keeps no image anchor, whatever the client used to upload."""
+    _stub_session(monkeypatch, _session(query_id=7, upload_id=None))
     monkeypatch.setattr(
         search,
         "get_query_by_id",
@@ -222,12 +274,12 @@ def test_rerank_ignores_a_carried_upload_id_for_a_keyword_session(monkeypatch):
 
     def fake_apply(query_id, feedback, fetch_more, *, upload_id=None, schedule_clip_backfill=None):
         seen.update(query_id=query_id, feedback=feedback, upload_id=upload_id)
-        return None
+        return FetchInitialResponse(pool=[], query_id=query_id)
 
     monkeypatch.setattr(search, "apply_feedback_and_rerank", fake_apply)
-    request = RerankRequest(query_id=7, upload_id=6, item_url="u1", feedback_type="MORE")
+    request = RerankRequest(item_url="u1", feedback_type="MORE")
 
-    asyncio.run(search.rerank_pool(request, _background_tasks([])))
+    asyncio.run(search.rerank_pool(request, _background_tasks([]), TOKEN))
 
     assert seen["query_id"] == 7
     assert seen["upload_id"] is None
@@ -246,9 +298,19 @@ def test_analyze_delegates_to_analysis_flow(monkeypatch):
         return 7, ANALYSIS
 
     monkeypatch.setattr(analyze, "analyze_upload", fake_analyze)
+    monkeypatch.setattr(analyze, "new_token", lambda: TOKEN)
+    monkeypatch.setattr(
+        analyze,
+        "create_session",
+        lambda token_hash, upload_id=None, query_id=None: seen.update(
+            session=(token_hash, upload_id, query_id)
+        ),
+    )
 
     response = asyncio.run(analyze.analyze_anchor_image(SimpleNamespace(read=_read_image, content_type="image/png")))
 
-    assert response.upload_id == 7
+    assert response.token == TOKEN
     assert response.analysis.archetype == "dress"
-    assert seen == {"contents": b"image bytes", "content_type": "image/png"}
+    assert seen["contents"] == b"image bytes"
+    assert seen["content_type"] == "image/png"
+    assert seen["session"] == (hash_token(TOKEN), 7, None)

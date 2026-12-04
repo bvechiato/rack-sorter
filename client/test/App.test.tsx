@@ -48,7 +48,7 @@ describe('App staged wizard (no mode tabs)', () => {
   });
 
   it('moves to results on scrape, to setup on Edit, and back without re-searching', () => {
-    act(() => api.dispatch({ type: 'SCRAPE_SUCCESS', pool: [], queryId: 5, uploadId: null }));
+    act(() => api.dispatch({ type: 'SCRAPE_SUCCESS', pool: [], sessionToken: 'rs_session_5', uploadToken: null }));
     expect(api.state.ui.screen).toBe('empty');
     const edit = container.querySelector('.results-edit') as HTMLButtonElement | null;
     if (edit) act(() => edit.click());
@@ -57,6 +57,6 @@ describe('App staged wizard (no mode tabs)', () => {
     expect(back).not.toBeNull();
     if (back) act(() => back.click());
     expect(api.state.ui.screen).toBe('empty');
-    expect(api.state.search.queryId).toBe(5);
+    expect(api.state.search.sessionToken).toBe('rs_session_5');
   });
 });

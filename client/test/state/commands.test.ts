@@ -40,12 +40,12 @@ function harness(initial: AppState = createInitialState()) {
   };
 }
 
-const QUERY_ID = 42;
+const QUERY_ID = 'rs_session_42';
 
-function withUpload(uploadId = 1): AppState {
+function withUpload(uploadToken = 'rs_upload_1'): AppState {
   return appReducer(createInitialState(), {
     type: 'UPLOAD_SUCCESS',
-    uploadId,
+    uploadToken,
     analysis: {
       archetype: 'striped',
       classified_tags: ['striped', 'striped'],
@@ -63,17 +63,17 @@ function withKeyword(): AppState {
 }
 
 /** Feedback and undo are query-scoped, so every command test starts from a scrape. */
-function withSession(state: AppState = withUpload(), queryId = QUERY_ID): AppState {
-  const uploadId = state.analysis.mode === 'keyword' ? null : state.analysis.uploadId;
-  return appReducer(state, { type: 'SCRAPE_SUCCESS', pool: [], queryId, uploadId });
+function withSession(state: AppState = withUpload(), sessionToken = QUERY_ID): AppState {
+  const uploadToken = state.analysis.mode === 'keyword' ? null : state.analysis.uploadToken;
+  return appReducer(state, { type: 'SCRAPE_SUCCESS', pool: [], sessionToken, uploadToken });
 }
 
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   vi.mocked(fetchLastFeedback).mockResolvedValue(null);
-  vi.mocked(fetchInitial).mockResolvedValue({ pool: [], query_id: QUERY_ID } as any);
-  vi.mocked(searchKeyword).mockResolvedValue({ pool: [], query_id: QUERY_ID } as any);
+  vi.mocked(fetchInitial).mockResolvedValue({ pool: [], token: QUERY_ID } as any);
+  vi.mocked(searchKeyword).mockResolvedValue({ pool: [], token: QUERY_ID } as any);
   vi.mocked(rerankBatch).mockResolvedValue({ pool: [] } as any);
 });
 
@@ -95,7 +95,7 @@ describe('analyzeImage command', () => {
 
   it('starts before the request and fans the result out across the root state', async () => {
     vi.mocked(analyzeFile).mockResolvedValueOnce({
-      upload_id: 7,
+      token: 'rs_upload_7',
       analysis: {
         archetype: 'long sleeve',
         classified_tags: ['long sleeve', 'striped', 'long sleeve'],
@@ -111,7 +111,7 @@ describe('analyzeImage command', () => {
     expect(h.state.analysis.loading).toBe(true);
     await pending;
 
-    expect(h.state.analysis.uploadId).toBe(7);
+    expect(h.state.analysis.uploadToken).toBe('rs_upload_7');
     expect(h.state.analysis.suggestedKeywords).toEqual(['long sleeve', 'striped']);
     expect(h.state.filters.selectedCategory).toBe('Tops');
     expect(h.state.filters.selectedColors).toEqual(['Blue', 'Red']);
@@ -127,7 +127,7 @@ describe('analyzeImage command', () => {
 
     await expect(commands.analyzeImage(image())(h.ctx())).rejects.toThrow('Analysis crashed');
     expect(h.state.analysis.loading).toBe(false);
-    expect(h.state.analysis.uploadId).toBeNull();
+    expect(h.state.analysis.uploadToken).toBeNull();
   });
 });
 
@@ -158,21 +158,21 @@ describe('search command', () => {
       selectedConditions: '',
     });
     expect(fetchInitial).not.toHaveBeenCalled();
-    expect(h.state.analysis.uploadId).toBeNull();
-    expect(h.state.search.uploadId).toBeNull();
-    expect(h.state.search.queryId).toBe(QUERY_ID);
-    expect(h.state.search.aestheticsQueryId).toBe(QUERY_ID);
+    expect(h.state.analysis.uploadToken).toBeNull();
+    expect(h.state.search.uploadToken).toBeNull();
+    expect(h.state.search.sessionToken).toBe(QUERY_ID);
+    expect(h.state.search.aestheticsSessionToken).toBe(QUERY_ID);
     expect(h.emitted).toContainEqual({
-      type: 'SCRAPE_SUCCESS', pool: [], queryId: QUERY_ID, uploadId: null,
+      type: 'SCRAPE_SUCCESS', pool: [], sessionToken: QUERY_ID, uploadToken: null,
     });
     expect(fetchLastFeedback).toHaveBeenCalledWith(QUERY_ID);
     expect(h.emitted).toContainEqual({
-      type: 'LAST_FEEDBACK_RECEIVED', event: null, queryId: QUERY_ID,
+      type: 'LAST_FEEDBACK_RECEIVED', event: null, sessionToken: QUERY_ID,
     });
   });
 
-  it('sends the upload id in image mode and stores it in the session', async () => {
-    vi.mocked(fetchInitial).mockResolvedValueOnce({ pool: [], query_id: 9 } as any);
+  it('sends the upload token in image mode and stores the session token', async () => {
+    vi.mocked(fetchInitial).mockResolvedValueOnce({ pool: [], token: 'rs_session_9' } as any);
     const h = harness(withUpload());
 
     await commands.search()(h.ctx());
@@ -184,36 +184,32 @@ describe('search command', () => {
       selectedColors: 'Blue,Red',
       maxPrice: '',
       selectedConditions: '',
-      uploadId: 1,
-    });
+    }, 'rs_upload_1');
     expect(searchKeyword).not.toHaveBeenCalled();
-    expect(h.state.search.uploadId).toBe(1);
-    expect(h.state.search.queryId).toBe(9);
+    expect(h.state.search.uploadToken).toBe('rs_upload_1');
+    expect(h.state.search.sessionToken).toBe('rs_session_9');
     expect(h.emitted).toContainEqual({
-      type: 'SCRAPE_SUCCESS', pool: [], queryId: 9, uploadId: 1,
+      type: 'SCRAPE_SUCCESS', pool: [], sessionToken: 'rs_session_9', uploadToken: 'rs_upload_1',
     });
-    expect(fetchLastFeedback).toHaveBeenCalledWith(9);
+    expect(fetchLastFeedback).toHaveBeenCalledWith('rs_session_9');
   });
 
   it('keeps a late upload in analysis out of an active keyword session', async () => {
     const h = harness(withKeyword());
     await commands.search()(h.ctx());
-    expect(h.state.search.uploadId).toBeNull();
+    expect(h.state.search.uploadToken).toBeNull();
 
     const late = harness(appReducer(h.state, {
       type: 'UPLOAD_SUCCESS',
-      uploadId: 7,
+      uploadToken: 'rs_upload_7',
       analysis: { archetype: 'floral', classified_tags: ['floral'] },
     }));
-    expect(late.state.analysis.uploadId).toBe(7);
-    expect(late.state.search.uploadId).toBeNull();
+    expect(late.state.analysis.uploadToken).toBe('rs_upload_7');
+    expect(late.state.search.uploadToken).toBeNull();
 
     await commands.rerank('u1', 'MORE')(late.ctx());
-    expect(rerankBatch).toHaveBeenCalledWith(expect.objectContaining({
-      query_id: QUERY_ID,
-      upload_id: undefined,
-    }));
-    expect(late.state.search.uploadId).toBeNull();
+    expect(rerankBatch).toHaveBeenCalledWith(expect.objectContaining({ fetch_more: false }), QUERY_ID);
+    expect(late.state.search.uploadToken).toBeNull();
 
     await commands.search()(late.ctx());
     // No mode toggle: a chosen photo is inferred as an image search; keyword session isn't leaked.
@@ -233,7 +229,7 @@ describe('search command', () => {
     expect(selectSearching(h.state.search)).toBe(true);
     await Promise.resolve();
 
-    resolveFetch?.({ pool: [], query_id: QUERY_ID });
+    resolveFetch?.({ pool: [], token: QUERY_ID });
     await pending;
     expect(selectSearching(h.state.search)).toBe(false);
   });
@@ -276,11 +272,8 @@ describe('feedback commands', () => {
     }
 
     expect(rerankBatch).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(rerankBatch).mock.calls[2][0]).toMatchObject({
-      query_id: QUERY_ID,
-      upload_id: 1,
-      fetch_more: true,
-    });
+    expect(vi.mocked(rerankBatch).mock.calls[2][0]).toMatchObject({ fetch_more: true });
+    expect(vi.mocked(rerankBatch).mock.calls[2][1]).toBe(QUERY_ID);
     expect(h.state.search.feedbacksSinceFetch).toBe(0);
   });
 
@@ -289,10 +282,9 @@ describe('feedback commands', () => {
     await commands.toggleAesthetic(' Formal ')(h.ctx());
     expect(h.state.search.aesthetics).toEqual(['Formal']);
     expect(vi.mocked(rerankBatch).mock.calls[0][0]).toMatchObject({
-      query_id: QUERY_ID,
-      upload_id: 1,
       feedback: [{ aesthetic: 'Formal', feedback_type: 'MORE' }],
     });
+    expect(vi.mocked(rerankBatch).mock.calls[0][1]).toBe(QUERY_ID);
 
     await commands.toggleAesthetic('formal')(h.ctx());
     expect(h.state.search.aesthetics).toEqual([]);
@@ -301,36 +293,31 @@ describe('feedback commands', () => {
     });
   });
 
-  it('scopes feedback to the session upload id, not the shared analysis upload', async () => {
+  it('scopes feedback to the active session token, not the shared analysis token', async () => {
     const h = harness(appReducer(withUpload(), {
-      type: 'SCRAPE_SUCCESS', pool: [], queryId: QUERY_ID, uploadId: 2,
+      type: 'SCRAPE_SUCCESS', pool: [], sessionToken: QUERY_ID, uploadToken: 'rs_upload_2',
     }));
 
     await commands.rerank('u1', 'MORE')(h.ctx());
 
-    expect(h.state.analysis.uploadId).toBe(1);
-    expect(h.state.search.uploadId).toBe(2);
-    expect(rerankBatch).toHaveBeenCalledWith(expect.objectContaining({
-      query_id: QUERY_ID,
-      upload_id: 2,
-    }));
+    expect(h.state.analysis.uploadToken).toBe('rs_upload_1');
+    expect(h.state.search.uploadToken).toBe('rs_upload_2');
+    expect(rerankBatch).toHaveBeenCalledWith(expect.objectContaining({ fetch_more: false }), QUERY_ID);
     expect(fetchLastFeedback).toHaveBeenCalledWith(QUERY_ID);
   });
 
-  it('omits the upload id and scopes the preview to the query in keyword mode', async () => {
+  it('uses only the session token for feedback and preview in keyword mode', async () => {
     const h = harness(withSession(withKeyword()));
 
     await commands.rerank('u1', 'MORE')(h.ctx());
 
     expect(rerankBatch).toHaveBeenCalledWith({
-      query_id: QUERY_ID,
-      upload_id: undefined,
       feedback: [{ item_url: 'u1', feedback_type: 'MORE', concept: null }],
       fetch_more: false,
-    });
+    }, QUERY_ID);
     expect(fetchLastFeedback).toHaveBeenCalledWith(QUERY_ID);
     expect(h.emitted).toContainEqual({
-      type: 'LAST_FEEDBACK_RECEIVED', event: null, queryId: QUERY_ID,
+      type: 'LAST_FEEDBACK_RECEIVED', event: null, sessionToken: QUERY_ID,
     });
   });
 
@@ -341,7 +328,7 @@ describe('feedback commands', () => {
       feedback_type: 'LESS',
       concept: 'sleeves',
     } as any);
-    await commands.fetchLastFeedback({ queryId: QUERY_ID, uploadId: 1 })(h.ctx());
+    await commands.fetchLastFeedback({ sessionToken: QUERY_ID })(h.ctx());
     expect(fetchLastFeedback).toHaveBeenCalledWith(QUERY_ID);
     expect(selectUndoPreview(h.state.search)).toBe('LESS sleeves');
 
@@ -351,7 +338,7 @@ describe('feedback commands', () => {
       feedback_type: 'MORE',
       aesthetic: 'formal',
     } as any);
-    await commands.fetchLastFeedback({ queryId: QUERY_ID, uploadId: 1 })(aesthetic.ctx());
+    await commands.fetchLastFeedback({ sessionToken: QUERY_ID })(aesthetic.ctx());
     expect(aesthetic.state.search.undoStage).toBe('hidden');
     expect(selectUndoPreview(aesthetic.state.search)).toBeNull();
   });
@@ -367,16 +354,12 @@ describe('undo command', () => {
     vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [] } as any);
     await commands.confirmUndo()(h.ctx());
 
-    expect(undoFeedback).toHaveBeenCalledWith({
-      query_id: QUERY_ID,
-      upload_id: 1,
-      fetch_more: false,
-    });
+    expect(undoFeedback).toHaveBeenCalledWith(QUERY_ID);
     expect(h.state.search.feedbacksSinceFetch).toBe(1);
     expect(h.state.search.undoStage).toBe('hidden');
-    expect(h.emitted).toContainEqual({ type: 'UNDO_START', queryId: QUERY_ID });
+    expect(h.emitted).toContainEqual({ type: 'UNDO_START', sessionToken: QUERY_ID });
     expect(h.emitted).toContainEqual({
-      type: 'UNDO_SUCCESS', pool: [], queryId: QUERY_ID,
+      type: 'UNDO_SUCCESS', pool: [], sessionToken: QUERY_ID,
     });
   });
 
@@ -392,22 +375,18 @@ describe('undo command', () => {
     expect(failed.state.search.undoStage).toBe('confirming');
     expect(failed.state.search.status).toEqual({ kind: 'idle' });
     expect(failed.emitted).toContainEqual({
-      type: 'UNDO_START', queryId: QUERY_ID,
+      type: 'UNDO_START', sessionToken: QUERY_ID,
     });
-    expect(failed.emitted).toContainEqual({ type: 'UNDO_ERROR', queryId: QUERY_ID });
+    expect(failed.emitted).toContainEqual({ type: 'UNDO_ERROR', sessionToken: QUERY_ID });
   });
 
-  it('undoes by query id with no upload in keyword mode', async () => {
+  it('undoes by session token in keyword mode', async () => {
     const h = harness(withSession(withKeyword()));
     vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [] } as any);
 
     await commands.confirmUndo()(h.ctx());
 
-    expect(undoFeedback).toHaveBeenCalledWith({
-      query_id: QUERY_ID,
-      upload_id: undefined,
-      fetch_more: false,
-    });
+    expect(undoFeedback).toHaveBeenCalledWith(QUERY_ID);
     expect(fetchLastFeedback).toHaveBeenCalledWith(QUERY_ID);
   });
 });
@@ -420,25 +399,25 @@ describe('trait profile command', () => {
 
     await commands.openTraitSheet('u1')(h.ctx());
     expect(h.state.ui.traitSheetUrl).toBe('u1');
-    expect(fetchTraitProfile).toHaveBeenCalledWith(QUERY_ID, 1, 'u1');
+    expect(fetchTraitProfile).toHaveBeenCalledWith(QUERY_ID, 'u1');
     expect(h.state.search.traitProfile).toBe(profile);
     expect(h.emitted).toContainEqual({ type: 'PROFILE_LOAD_START' });
     expect(h.emitted).toContainEqual({
-      type: 'PROFILE_LOAD_SUCCESS', profile, queryId: QUERY_ID,
+      type: 'PROFILE_LOAD_SUCCESS', profile, sessionToken: QUERY_ID,
     });
   });
 
-  it('loads the profile by query id in keyword mode without an upload', async () => {
+  it('loads the profile by session token in keyword mode without an upload', async () => {
     const profile = { axes: [] } as any;
     vi.mocked(fetchTraitProfile).mockResolvedValueOnce(profile);
     const h = harness(withSession(withKeyword()));
 
     await commands.loadTraitProfile()(h.ctx());
 
-    expect(fetchTraitProfile).toHaveBeenCalledWith(QUERY_ID, null, undefined);
+    expect(fetchTraitProfile).toHaveBeenCalledWith(QUERY_ID, undefined);
     expect(h.state.search.traitProfile).toBe(profile);
     expect(h.emitted).toContainEqual({
-      type: 'PROFILE_LOAD_SUCCESS', profile, queryId: QUERY_ID,
+      type: 'PROFILE_LOAD_SUCCESS', profile, sessionToken: QUERY_ID,
     });
   });
 
@@ -451,7 +430,7 @@ describe('trait profile command', () => {
 
     warn.mockRestore();
     expect(h.emitted).toContainEqual({
-      type: 'PROFILE_LOAD_ERROR', message: 'no vectors', queryId: QUERY_ID,
+      type: 'PROFILE_LOAD_ERROR', message: 'no vectors', sessionToken: QUERY_ID,
     });
     expect(h.state.search.profileError).toBe('no vectors');
     expect(h.state.search.profileLoading).toBe(false);
@@ -465,10 +444,10 @@ describe('trait profile command', () => {
     await commands.applyTraitPicks('u1', { fit: 'MORE' })(h.ctx());
 
     expect(h.emitted).toContainEqual({
-      type: 'LAST_FEEDBACK_RECEIVED', event: null, queryId: QUERY_ID,
+      type: 'LAST_FEEDBACK_RECEIVED', event: null, sessionToken: QUERY_ID,
     });
     expect(h.emitted).toContainEqual({
-      type: 'PROFILE_LOAD_SUCCESS', profile, queryId: QUERY_ID,
+      type: 'PROFILE_LOAD_SUCCESS', profile, sessionToken: QUERY_ID,
     });
     expect(h.state.search.traitProfile).toBe(profile);
   });
@@ -486,6 +465,6 @@ describe('root state', () => {
     expect(state.filters.selectedColors).toEqual([]);
     expect(state.analysis.mode).toBe('image');
     expect(state.analysis.confirmedKeyword).toBe('boho');
-    expect(state.search.queryId).toBeNull();
+    expect(state.search.sessionToken).toBeNull();
   });
 });

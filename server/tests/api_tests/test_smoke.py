@@ -1,18 +1,24 @@
 """HTTP-layer smoke tests for the FastAPI app.
 
 These complement the pure service tests by exercising routing, validation and
-the liveness probe. They do not scrape Vinted or load ML models.
+the liveness probe. They do not scrape Vinted or load ML models. Session tokens
+are stubbed at the repository boundary: no real database is touched here.
 """
 
 import pytest
 from fastapi.testclient import TestClient
 
-from api.models import FetchInitialRequest, KeywordSearchRequest
+from api.models import FetchInitialRequest, FetchInitialResponse, KeywordSearchRequest
 from api.routes import search
-from dtos import QueryDTO, SearchItem
+from api.tokens import hash_token
+from dtos import QueryDTO, SearchItem, SessionDTO
 from main import app
+from model.repository.session import UnknownTokenError
 
 client = TestClient(app)
+
+TOKEN = "rs_test_token"
+HEADERS = {"X-Session-Token": TOKEN}
 
 _KEYWORD_FIELDS = {
     "keyword": "blue dress",
@@ -22,6 +28,29 @@ _KEYWORD_FIELDS = {
     "maxPrice": "",
     "selectedConditions": "",
 }
+
+
+def _session(*, session_id=1, query_id=7, upload_id=None):
+    return SessionDTO(
+        id=session_id,
+        token_hash=hash_token(TOKEN),
+        upload_id=upload_id,
+        query_id=query_id,
+    )
+
+
+def _stub_session(monkeypatch, session):
+    monkeypatch.setattr(search, "get_session_by_token_hash", lambda token_hash: session)
+
+
+def _stub_query(monkeypatch, upload_id=None):
+    monkeypatch.setattr(
+        search,
+        "get_query_by_id",
+        lambda query_id: QueryDTO(
+            id=query_id, search_keyword="blue", query_params="search_text=blue+dress", upload_id=upload_id
+        ),
+    )
 
 
 def test_health_returns_ok():
@@ -40,21 +69,26 @@ def test_fetch_initial_validates_required_fields():
     assert response.status_code == 422
 
 
-def test_fetch_initial_requires_upload_id():
+def test_fetch_initial_requires_a_session_token():
     response = client.post("/fetch_initial", json=_KEYWORD_FIELDS)
-    assert response.status_code == 422
-    assert any(error["loc"] == ["body", "uploadId"] for error in response.json()["detail"])
+    assert response.status_code == 401
+    assert "session token is required" in response.json()["detail"]
 
 
-def test_fetch_initial_rejects_zero_upload_id():
-    response = client.post("/fetch_initial", json={"uploadId": 0, **_KEYWORD_FIELDS})
-    assert response.status_code == 422
-    assert "uploadId" in response.json()["detail"]
+def test_fetch_initial_rejects_an_unknown_token(monkeypatch):
+    def missing(token_hash):
+        raise UnknownTokenError("no active session for that token")
+
+    monkeypatch.setattr(search, "get_session_by_token_hash", missing)
+    response = client.post("/fetch_initial", json=_KEYWORD_FIELDS, headers=HEADERS)
+    assert response.status_code == 401
+    assert "invalid or revoked" in response.json()["detail"]
 
 
-def test_fetch_initial_has_no_mode_field():
-    assert "mode" not in FetchInitialRequest.model_fields
-    assert FetchInitialRequest(uploadId=7, **_KEYWORD_FIELDS).uploadId == 7
+def test_fetch_initial_has_no_upload_field():
+    assert "uploadId" not in FetchInitialRequest.model_fields
+    request = FetchInitialRequest(**_KEYWORD_FIELDS)
+    assert request.keyword == "blue dress"
 
 
 def test_keyword_request_parses_without_an_upload():
@@ -80,7 +114,6 @@ def test_search_keyword_returns_exactly_24_items_without_an_upload(monkeypatch):
 
     def fake_build(request, *, keyword_mode=False):
         seen["keyword_mode"] = keyword_mode
-        seen["body_has_upload"] = "uploadId" in request.model_dump()
         return items, "search_text=blue+dress"
 
     def fake_save(upload_id, keyword, query_params, ranked):
@@ -91,46 +124,38 @@ def test_search_keyword_returns_exactly_24_items_without_an_upload(monkeypatch):
     monkeypatch.setattr(search, "save_query_to_db", fake_save)
     monkeypatch.setattr(search, "reset_page_cursor", lambda query_id: None)
     monkeypatch.setattr(search, "backfill_clip_for_query", lambda query_id: None)
+    monkeypatch.setattr(search, "new_token", lambda: TOKEN)
+    monkeypatch.setattr(search, "create_session", lambda *args, **kwargs: None)
 
     response = client.post("/search_keyword", json=_KEYWORD_FIELDS)
 
     assert response.status_code == 200
     body = response.json()
-    assert body["query_id"] == 123
+    assert body["token"] == TOKEN
     assert len(body["pool"]) == 24
     # No Vinted re-ordering: the first result is the first scraped item, despite
     # carrying the lowest native score.
     assert [item["url"] for item in body["pool"]] == [f"u{n}" for n in range(24)]
     assert seen["keyword_mode"] is True
-    assert seen["body_has_upload"] is False
     assert seen["saved"] == (None, "blue+dress", "search_text=blue+dress", 30)
 
 
-def test_keyword_feedback_with_a_carried_upload_uses_the_query_row(monkeypatch):
-    """Both ids may be present on the wire, but the query row decides the anchor."""
-    monkeypatch.setattr(
-        search,
-        "get_query_by_id",
-        lambda query_id: QueryDTO(
-            id=query_id, search_keyword="blue", query_params="search_text=blue+dress", upload_id=None
-        ),
-    )
+def test_feedback_uses_the_query_row_anchor(monkeypatch):
+    """No client-supplied upload id exists; the anchor comes from the query row."""
+    _stub_session(monkeypatch, _session(query_id=7, upload_id=None))
+    _stub_query(monkeypatch)
     seen = {}
 
     def fake_apply(query_id, feedback, fetch_more, *, upload_id=None, schedule_clip_backfill=None):
         seen.update(query_id=query_id, upload_id=upload_id, fetch_more=fetch_more)
-        return None
+        return FetchInitialResponse(pool=[], query_id=query_id)
 
     monkeypatch.setattr(search, "apply_feedback_and_rerank", fake_apply)
 
     response = client.post(
         "/rerank",
-        json={
-            "query_id": 7,
-            "upload_id": 6,
-            "item_url": "u1",
-            "feedback_type": "MORE",
-        },
+        json={"item_url": "u1", "feedback_type": "MORE"},
+        headers=HEADERS,
     )
 
     assert response.status_code == 200
@@ -138,35 +163,27 @@ def test_keyword_feedback_with_a_carried_upload_uses_the_query_row(monkeypatch):
 
 
 def test_batch_rerank_and_undo_resolve_the_same_query_row(monkeypatch):
-    monkeypatch.setattr(
-        search,
-        "get_query_by_id",
-        lambda query_id: QueryDTO(
-            id=query_id, search_keyword="blue", query_params="search_text=blue+dress", upload_id=None
-        ),
-    )
+    _stub_session(monkeypatch, _session(query_id=7))
+    _stub_query(monkeypatch)
     seen = {}
 
     def fake_apply(query_id, feedback, fetch_more, *, upload_id=None, schedule_clip_backfill=None):
         seen["apply"] = (query_id, upload_id, fetch_more)
-        return None
+        return FetchInitialResponse(pool=[], query_id=query_id)
 
     def fake_undo(query_id, upload_id=None):
         seen["undo"] = (query_id, upload_id)
-        return None
+        return FetchInitialResponse(pool=[], query_id=query_id)
 
     monkeypatch.setattr(search, "apply_feedback_and_rerank", fake_apply)
     monkeypatch.setattr(search, "undo_feedback_and_rerank", fake_undo)
 
     batch = client.post(
         "/rerank_batch",
-        json={
-            "query_id": 7,
-            "upload_id": 6,
-            "feedback": [{"item_url": "u1", "feedback_type": "MORE"}],
-        },
+        json={"feedback": [{"item_url": "u1", "feedback_type": "MORE"}]},
+        headers=HEADERS,
     )
-    undo = client.post("/undo_feedback", json={"query_id": 7, "upload_id": 6})
+    undo = client.post("/undo_feedback", json={}, headers=HEADERS)
 
     assert batch.status_code == 200
     assert undo.status_code == 200
@@ -176,25 +193,46 @@ def test_batch_rerank_and_undo_resolve_the_same_query_row(monkeypatch):
 
 def test_trait_profile_forwards_item_url(monkeypatch):
     seen = {}
+    _stub_session(monkeypatch, _session(query_id=7))
+    _stub_query(monkeypatch)
 
     def fake_profile(query_id, *, item_url=None, upload_id=None):
         seen.update(query_id=query_id, item_url=item_url, upload_id=upload_id)
         return {"count": 0, "mean": {}, "std": {}, "anchor": {}, "item": None}
 
-    monkeypatch.setattr(
-        search,
-        "get_query_by_id",
-        lambda query_id: QueryDTO(
-            id=query_id, search_keyword="blue", query_params="search_text=blue+dress", upload_id=None
-        ),
-    )
     monkeypatch.setattr(search, "build_trait_profile", fake_profile)
 
-    response = client.get("/trait-profile", params={"query_id": 7, "item_url": "u1"})
+    response = client.get("/trait-profile", params={"item_url": "u1"}, headers=HEADERS)
 
     assert response.status_code == 200
     assert seen == {"query_id": 7, "item_url": "u1", "upload_id": None}
     assert response.json()["item"] is None
+
+
+def test_session_tokens_are_isolated(monkeypatch):
+    """Two tokens resolve to two different sessions; neither can name the other's id."""
+    other_token = "rs_other_token"
+    queries = {hash_token(TOKEN): 7, hash_token(other_token): 8}
+
+    def lookup(token_hash):
+        return SessionDTO(id=1, token_hash=token_hash, upload_id=None, query_id=queries[token_hash])
+
+    monkeypatch.setattr(search, "get_session_by_token_hash", lookup)
+    monkeypatch.setattr(search, "get_query_by_id", lambda query_id: QueryDTO(id=query_id, search_keyword="blue"))
+    seen = {}
+
+    def fake_apply(query_id, feedback, fetch_more, *, upload_id=None, schedule_clip_backfill=None):
+        seen.setdefault("queries", []).append(query_id)
+        return FetchInitialResponse(pool=[], query_id=query_id)
+
+    monkeypatch.setattr(search, "apply_feedback_and_rerank", fake_apply)
+    body = {"item_url": "u1", "feedback_type": "MORE"}
+
+    first = client.post("/rerank", json=body, headers=HEADERS)
+    second = client.post("/rerank", json=body, headers={"X-Session-Token": other_token})
+
+    assert first.status_code == second.status_code == 200
+    assert seen["queries"] == [7, 8]
 
 
 def test_rerank_validates_required_fields():
@@ -202,10 +240,10 @@ def test_rerank_validates_required_fields():
     assert response.status_code == 422
 
 
-def test_rerank_requires_a_session_key():
+def test_rerank_requires_a_session_token():
     response = client.post("/rerank", json={"item_url": "u1", "feedback_type": "MORE"})
-    assert response.status_code == 422
-    assert "query_id or upload_id" in response.json()["detail"]
+    assert response.status_code == 401
+    assert "session token is required" in response.json()["detail"]
 
 
 def test_rerank_batch_validates_required_fields():
@@ -213,35 +251,42 @@ def test_rerank_batch_validates_required_fields():
     assert response.status_code == 422
 
 
-def test_trait_profile_requires_a_session_key():
+def test_trait_profile_requires_a_session_token():
     response = client.get("/trait-profile")
-    assert response.status_code == 422
-    assert "query_id or upload_id" in response.json()["detail"]
+    assert response.status_code == 401
+    assert "session token is required" in response.json()["detail"]
 
 
-def test_undo_feedback_validates_required_fields():
+def test_undo_feedback_requires_a_session_token():
     response = client.post("/undo_feedback", json={})
-    assert response.status_code == 422
+    assert response.status_code == 401
+    assert "session token is required" in response.json()["detail"]
 
 
-def test_feedback_last_requires_a_session_key():
+def test_feedback_last_requires_a_session_token():
     response = client.get("/feedback/last")
-    assert response.status_code == 422
-    assert "query_id or upload_id" in response.json()["detail"]
+    assert response.status_code == 401
+    assert "session token is required" in response.json()["detail"]
+
+
+@pytest.fixture
+def unknown_token(monkeypatch):
+    def missing(token_hash):
+        raise UnknownTokenError("no active session for that token")
+
+    monkeypatch.setattr(search, "get_session_by_token_hash", missing)
+    return TestClient(app, raise_server_exceptions=False)
 
 
 @pytest.fixture
 def missing_session(monkeypatch):
-    """Session resolution fails the way it does for a deleted or never-written query."""
+    """A valid token whose query row is gone behaves like a deleted session."""
+    _stub_session(monkeypatch, _session(query_id=999))
 
     def missing_query(query_id):
         raise ValueError(f"no query row for id {query_id}")
 
-    def missing_upload(upload_id):
-        raise ValueError(f"no query row for upload {upload_id}")
-
     monkeypatch.setattr(search, "get_query_by_id", missing_query)
-    monkeypatch.setattr(search, "get_query_by_upload_id", missing_upload)
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -254,47 +299,38 @@ _SESSION_ENDPOINTS = [
 ]
 
 
-def _session_request(path: str, session_key: str) -> dict:
-    payload = {session_key: 999}
+def _session_request(path: str) -> dict:
     if path == "/rerank":
-        payload.update(item_url="u1", feedback_type="MORE")
-    elif path == "/rerank_batch":
-        payload["feedback"] = [{"item_url": "u1", "feedback_type": "MORE"}]
-    return payload
+        return {"item_url": "u1", "feedback_type": "MORE"}
+    if path == "/rerank_batch":
+        return {"feedback": [{"item_url": "u1", "feedback_type": "MORE"}]}
+    return {}
+
+
+def _call(test_client, method, path, kind, **kwargs):
+    return getattr(test_client, method)(path, **{kind: _session_request(path)}, **kwargs)
 
 
 @pytest.mark.parametrize("method,path,kind", _SESSION_ENDPOINTS)
-@pytest.mark.parametrize("session_key", ["query_id", "upload_id"])
-def test_unknown_session_key_returns_404(missing_session, method, path, kind, session_key):
-    """Every feedback/debug endpoint rejects a stale id before doing any work."""
-    response = getattr(missing_session, method)(path, **{kind: _session_request(path, session_key)})
+def test_session_endpoints_reject_a_missing_token(method, path, kind):
+    response = _call(client, method, path, kind)
+
+    assert response.status_code == 401
+    assert "session token is required" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("method,path,kind", _SESSION_ENDPOINTS)
+def test_session_endpoints_reject_an_unknown_token(unknown_token, method, path, kind):
+    response = _call(unknown_token, method, path, kind, headers=HEADERS)
+
+    assert response.status_code == 401
+    assert "invalid or revoked" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("method,path,kind", _SESSION_ENDPOINTS)
+def test_unknown_query_returns_404(missing_session, method, path, kind):
+    """Every feedback/debug endpoint rejects a stale query before doing any work."""
+    response = _call(missing_session, method, path, kind, headers=HEADERS)
 
     assert response.status_code == 404
     assert "999" in response.json()["detail"]
-
-
-def test_stale_query_id_returns_404_even_with_a_present_upload_id(monkeypatch):
-    """A query id wins resolution, so a stale one cannot fall back to the upload."""
-
-    def missing_query(query_id):
-        raise ValueError(f"stale query {query_id}")
-
-    monkeypatch.setattr(search, "get_query_by_id", missing_query)
-    monkeypatch.setattr(
-        search,
-        "get_query_by_upload_id",
-        lambda upload_id: pytest.fail("a query id resolves the session on its own"),
-    )
-    monkeypatch.setattr(
-        search,
-        "apply_feedback_and_rerank",
-        lambda *args, **kwargs: pytest.fail("no rerank for an unknown session"),
-    )
-
-    response = client.post(
-        "/rerank",
-        json={"query_id": 999, "upload_id": 6, "item_url": "u1", "feedback_type": "MORE"},
-    )
-
-    assert response.status_code == 404
-    assert "stale query 999" in response.json()["detail"]

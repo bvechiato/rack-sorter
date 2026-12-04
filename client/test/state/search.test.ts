@@ -12,7 +12,7 @@ import {
 import type { SearchAction, SearchState } from '../../src/state/search';
 import type { Item, LastFeedback, TraitProfile } from '../../src/state/types';
 
-const QUERY_ID = 7;
+const QUERY_ID = 'rs_session_7';
 
 const pool = (url: string): Item[] => [
   {
@@ -34,12 +34,12 @@ const event = (overrides: Partial<LastFeedback> = {}): LastFeedback => ({
 const profile = (): TraitProfile => ({ axes: [] } as unknown as TraitProfile);
 
 /** Stamped events are ignored until a scrape has established the active query. */
-function session(state: SearchState = initialSearchState, queryId = QUERY_ID): SearchState {
+function session(state: SearchState = initialSearchState, sessionToken = QUERY_ID): SearchState {
   return searchReducer(state, {
     type: 'SCRAPE_SUCCESS',
     pool: [],
-    queryId,
-    uploadId: null,
+    sessionToken,
+    uploadToken: null,
   });
 }
 
@@ -66,7 +66,7 @@ describe('search status union', () => {
 
     const undoing = searchReducer(session(), {
       type: 'UNDO_START',
-      queryId: QUERY_ID,
+      sessionToken: QUERY_ID,
     });
     expect(selectLoading(undoing)).toBe(false);
     expect(selectUndoing(undoing)).toBe(true);
@@ -97,22 +97,22 @@ describe('search pool transitions', () => {
         itemUrl: 'u1',
         picks: { fit: 'MORE' },
       },
-      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: QUERY_ID },
+      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID },
       { type: 'UNDO_REQUEST' },
-      { type: 'PROFILE_LOAD_SUCCESS', profile: profile(), queryId: QUERY_ID },
+      { type: 'PROFILE_LOAD_SUCCESS', profile: profile(), sessionToken: QUERY_ID },
     );
 
     const reset = searchReducer(steered, {
       type: 'SCRAPE_SUCCESS',
       pool: pool('u2'),
-      queryId: 2,
-      uploadId: 7,
+      sessionToken: 'rs_session_2',
+      uploadToken: 'rs_upload_7',
     });
 
     expect(reset.products).toEqual(pool('u2'));
-    expect(reset.queryId).toBe(2);
-    expect(reset.uploadId).toBe(7);
-    expect(reset.aestheticsQueryId).toBe(2);
+    expect(reset.sessionToken).toBe('rs_session_2');
+    expect(reset.uploadToken).toBe('rs_upload_7');
+    expect(reset.aestheticsSessionToken).toBe('rs_session_2');
     expect(reset.traitPicks).toEqual({});
     expect(reset.feedbacksSinceFetch).toBe(0);
     expect(reset.lastFeedback).toBeNull();
@@ -136,35 +136,35 @@ describe('search pool transitions', () => {
     const scraped = searchReducer(initialSearchState, {
       type: 'SCRAPE_SUCCESS',
       pool: [],
-      queryId: 7,
-      uploadId: null,
+      sessionToken: 'rs_session_7',
+      uploadToken: null,
     });
     const steered = searchReducer(scraped, aesthetic);
     expect(steered.aesthetics).toEqual(['formal']);
-    expect(steered.aestheticsQueryId).toBe(7);
+    expect(steered.aestheticsSessionToken).toBe('rs_session_7');
 
     const nextQuery = searchReducer(steered, {
       type: 'SCRAPE_SUCCESS',
       pool: [],
-      queryId: 8,
-      uploadId: null,
+      sessionToken: 'rs_session_8',
+      uploadToken: null,
     });
     expect(nextQuery.aesthetics).toEqual([]);
-    expect(nextQuery.aestheticsQueryId).toBe(8);
+    expect(nextQuery.aestheticsSessionToken).toBe('rs_session_8');
   });
 
   it('replaces the session upload id on each scrape, including a keyword search', () => {
     const image = searchReducer(initialSearchState, {
-      type: 'SCRAPE_SUCCESS', pool: pool('u1'), queryId: 9, uploadId: 3,
+      type: 'SCRAPE_SUCCESS', pool: pool('u1'), sessionToken: 'rs_session_9', uploadToken: 'rs_upload_3',
     });
-    expect(image.queryId).toBe(9);
-    expect(image.uploadId).toBe(3);
+    expect(image.sessionToken).toBe('rs_session_9');
+    expect(image.uploadToken).toBe('rs_upload_3');
 
     const keyword = searchReducer(image, {
-      type: 'SCRAPE_SUCCESS', pool: pool('u2'), queryId: 10, uploadId: null,
+      type: 'SCRAPE_SUCCESS', pool: pool('u2'), sessionToken: 'rs_session_10', uploadToken: null,
     });
-    expect(keyword.queryId).toBe(10);
-    expect(keyword.uploadId).toBeNull();
+    expect(keyword.sessionToken).toBe('rs_session_10');
+    expect(keyword.uploadToken).toBeNull();
   });
 
   it('toggles aesthetic phrases case-insensitively', () => {
@@ -244,7 +244,7 @@ describe('undo flow', () => {
     expect(state.feedbacksSinceFetch).toBe(2);
 
     state = searchReducer(state, {
-      type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: QUERY_ID,
+      type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID,
     });
     expect(state.undoStage).toBe('preview');
     state = searchReducer(state, { type: 'UNDO_REQUEST' });
@@ -255,13 +255,13 @@ describe('undo flow', () => {
     state = run(
       state,
       { type: 'UNDO_REQUEST' },
-      { type: 'UNDO_START', queryId: QUERY_ID },
+      { type: 'UNDO_START', sessionToken: QUERY_ID },
     );
     expect(state.undoStage).toBe('undoing');
     expect(selectUndoing(state)).toBe(true);
 
     state = searchReducer(state, {
-      type: 'UNDO_SUCCESS', pool: [], queryId: QUERY_ID,
+      type: 'UNDO_SUCCESS', pool: [], sessionToken: QUERY_ID,
     });
     expect(state.undoStage).toBe('hidden');
     expect(state.feedbacksSinceFetch).toBe(1);
@@ -271,17 +271,17 @@ describe('undo flow', () => {
   it('clamps the cadence slot at zero and promotes the next event to preview', () => {
     let state = run(
       session(),
-      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: QUERY_ID },
+      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID },
       { type: 'UNDO_REQUEST' },
-      { type: 'UNDO_START', queryId: QUERY_ID },
-      { type: 'UNDO_SUCCESS', pool: [], queryId: QUERY_ID },
+      { type: 'UNDO_START', sessionToken: QUERY_ID },
+      { type: 'UNDO_SUCCESS', pool: [], sessionToken: QUERY_ID },
     );
     expect(state.feedbacksSinceFetch).toBe(0);
 
     state = searchReducer(state, {
       type: 'LAST_FEEDBACK_RECEIVED',
       event: event({ feedback_type: 'LESS', concept: 'sleeves' }),
-      queryId: QUERY_ID,
+      sessionToken: QUERY_ID,
     });
     expect(state.undoStage).toBe('preview');
     expect(selectUndoPreview(state)).toBe('LESS sleeves');
@@ -291,16 +291,16 @@ describe('undo flow', () => {
     const aestheticOnly = searchReducer(session(), {
       type: 'LAST_FEEDBACK_RECEIVED',
       event: event({ aesthetic: 'formal' }),
-      queryId: QUERY_ID,
+      sessionToken: QUERY_ID,
     });
     expect(aestheticOnly.undoStage).toBe('hidden');
     expect(selectUndoPreview(aestheticOnly)).toBeNull();
 
     const confirming = run(
       session(),
-      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: QUERY_ID },
+      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID },
       { type: 'UNDO_REQUEST' },
-      { type: 'LAST_FEEDBACK_RECEIVED', event: null, queryId: QUERY_ID },
+      { type: 'LAST_FEEDBACK_RECEIVED', event: null, sessionToken: QUERY_ID },
     );
     expect(confirming.undoStage).toBe('confirming');
   });
@@ -308,10 +308,10 @@ describe('undo flow', () => {
   it('reopens the confirmation when undo fails', () => {
     const failed = run(
       session(),
-      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: QUERY_ID },
+      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID },
       { type: 'UNDO_REQUEST' },
-      { type: 'UNDO_START', queryId: QUERY_ID },
-      { type: 'UNDO_ERROR', queryId: QUERY_ID },
+      { type: 'UNDO_START', sessionToken: QUERY_ID },
+      { type: 'UNDO_ERROR', sessionToken: QUERY_ID },
     );
     expect(failed.undoStage).toBe('confirming');
     expect(failed.status).toEqual({ kind: 'idle' });
@@ -320,23 +320,23 @@ describe('undo flow', () => {
   it('ignores a cancel during undo and never reopens a settled confirmation', () => {
     const undoing = run(
       session(),
-      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: QUERY_ID },
+      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID },
       { type: 'UNDO_REQUEST' },
-      { type: 'UNDO_START', queryId: QUERY_ID },
+      { type: 'UNDO_START', sessionToken: QUERY_ID },
     );
     expect(searchReducer(undoing, { type: 'UNDO_CANCEL' }).undoStage).toBe('undoing');
 
     const settled = searchReducer(undoing, {
-      type: 'UNDO_SUCCESS', pool: [], queryId: QUERY_ID,
+      type: 'UNDO_SUCCESS', pool: [], sessionToken: QUERY_ID,
     });
-    expect(searchReducer(settled, { type: 'UNDO_ERROR', queryId: QUERY_ID }).undoStage).toBe('hidden');
+    expect(searchReducer(settled, { type: 'UNDO_ERROR', sessionToken: QUERY_ID }).undoStage).toBe('hidden');
   });
 
   it('previews a visual tap with just the product name', () => {
     const state = run(
       session(),
       { type: 'VISUAL_FEEDBACK_SUCCESS', pool: pool('u2'), eventsCount: 1, fetchMore: false },
-      { type: 'LAST_FEEDBACK_RECEIVED', event: event({ item_url: 'u2' }), queryId: QUERY_ID },
+      { type: 'LAST_FEEDBACK_RECEIVED', event: event({ item_url: 'u2' }), sessionToken: QUERY_ID },
     );
     expect(selectUndoPreview(state)).toBe('MORE like `Blue linen shirt`');
   });
@@ -346,14 +346,14 @@ describe('stamped responses', () => {
   it('ignores a late undo preview from another query', () => {
     const active = session();
     const stale = searchReducer(active, {
-      type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: 99,
+      type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: 'rs_session_99',
     });
     expect(stale).toBe(active);
     expect(stale.lastFeedback).toBeNull();
     expect(stale.undoStage).toBe('hidden');
 
     const current = searchReducer(active, {
-      type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: QUERY_ID,
+      type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID,
     });
     expect(current.lastFeedback).toEqual(event());
     expect(current.undoStage).toBe('preview');
@@ -362,22 +362,22 @@ describe('stamped responses', () => {
   it('ignores late undo and profile responses from another query', () => {
     const started = run(
       session(),
-      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), queryId: QUERY_ID },
+      { type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID },
       { type: 'UNDO_REQUEST' },
     );
 
-    expect(searchReducer(started, { type: 'UNDO_START', queryId: 99 })).toBe(started);
-    const undoing = searchReducer(started, { type: 'UNDO_START', queryId: QUERY_ID });
+    expect(searchReducer(started, { type: 'UNDO_START', sessionToken: 'rs_session_99' })).toBe(started);
+    const undoing = searchReducer(started, { type: 'UNDO_START', sessionToken: QUERY_ID });
     expect(selectUndoing(undoing)).toBe(true);
-    expect(searchReducer(undoing, { type: 'UNDO_SUCCESS', pool: pool('u9'), queryId: 99 })).toBe(undoing);
-    expect(searchReducer(undoing, { type: 'UNDO_ERROR', queryId: 99 })).toBe(undoing);
+    expect(searchReducer(undoing, { type: 'UNDO_SUCCESS', pool: pool('u9'), sessionToken: 'rs_session_99' })).toBe(undoing);
+    expect(searchReducer(undoing, { type: 'UNDO_ERROR', sessionToken: 'rs_session_99' })).toBe(undoing);
 
     const profiling = searchReducer(session(), { type: 'PROFILE_LOAD_START' });
     expect(searchReducer(profiling, {
-      type: 'PROFILE_LOAD_SUCCESS', profile: profile(), queryId: 99,
+      type: 'PROFILE_LOAD_SUCCESS', profile: profile(), sessionToken: 'rs_session_99',
     })).toBe(profiling);
     expect(searchReducer(profiling, {
-      type: 'PROFILE_LOAD_ERROR', message: 'no vectors', queryId: 99,
+      type: 'PROFILE_LOAD_ERROR', message: 'no vectors', sessionToken: 'rs_session_99',
     })).toBe(profiling);
   });
 });
@@ -388,20 +388,20 @@ describe('trait profile state', () => {
     let state = run(
       session(),
       { type: 'PROFILE_LOAD_START' },
-      { type: 'PROFILE_LOAD_SUCCESS', profile: nextProfile, queryId: QUERY_ID },
+      { type: 'PROFILE_LOAD_SUCCESS', profile: nextProfile, sessionToken: QUERY_ID },
     );
     expect(state.traitProfile).toBe(nextProfile);
     expect(state.profileError).toBeNull();
     expect(state.profileLoading).toBe(false);
 
     state = searchReducer(state, {
-      type: 'PROFILE_LOAD_ERROR', message: 'no vectors', queryId: QUERY_ID,
+      type: 'PROFILE_LOAD_ERROR', message: 'no vectors', sessionToken: QUERY_ID,
     });
     expect(state.profileError).toBe('no vectors');
     expect(state.traitProfile).toBe(nextProfile);
     expect(state.profileLoading).toBe(false);
 
-    state = searchReducer(state, { type: 'SCRAPE_SUCCESS', pool: [], queryId: 9, uploadId: null });
+    state = searchReducer(state, { type: 'SCRAPE_SUCCESS', pool: [], sessionToken: 'rs_session_9', uploadToken: null });
     expect(state.traitProfile).toBeNull();
     expect(state.profileError).toBeNull();
   });
@@ -414,16 +414,16 @@ describe('selectBusy', () => {
     expect(selectBusy(searchReducer(idle, { type: 'SCRAPE_START' }))).toBe(true);
     expect(selectBusy(searchReducer(idle, { type: 'RERANK_START', fetchMore: false }))).toBe(true);
     expect(selectBusy(searchReducer(idle, {
-      type: 'UNDO_START', queryId: QUERY_ID,
+      type: 'UNDO_START', sessionToken: QUERY_ID,
     }))).toBe(true);
 
     const profiling = searchReducer(idle, { type: 'PROFILE_LOAD_START' });
     expect(selectBusy(profiling)).toBe(true);
     expect(selectBusy(searchReducer(profiling, {
-      type: 'PROFILE_LOAD_SUCCESS', profile: profile(), queryId: QUERY_ID,
+      type: 'PROFILE_LOAD_SUCCESS', profile: profile(), sessionToken: QUERY_ID,
     }))).toBe(false);
     expect(selectBusy(searchReducer(profiling, {
-      type: 'PROFILE_LOAD_ERROR', message: 'no vectors', queryId: QUERY_ID,
+      type: 'PROFILE_LOAD_ERROR', message: 'no vectors', sessionToken: QUERY_ID,
     }))).toBe(false);
   });
 });

@@ -2,11 +2,11 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-03** @ 687e435, anchor-image preview + keyword-field hidden
+Last verified: **2026-12-04** @ 546bd51, session-token contract and page-cap 4
 
 ## System map
 
-Routes adapt HTTP to services; services own orchestration and all SQLite access. There is no auth (F6). Orange is the only external boundary; red faults are listed in the fault map.
+Routes adapt HTTP to services; services own orchestration and all SQLite access. Non-health routes require an unguessable session token; there are no user accounts (F6). Orange is the only external boundary; red faults are listed in the fault map.
 
 ```mermaid
 flowchart LR
@@ -95,7 +95,7 @@ flowchart TD
     A --> NU[Best-effort guest upload query image]
     NU --> NID[(Vinted image id)]
     NU -. failure .-> KF[Keyword fallback, RS_SEED_MODE=keyword]
-    C --> S[(upload_id + DINO + CLIP + image id)]
+    C --> S[(session row + upload token + DINO + CLIP + image id)]
     NID --> S
     KF --> S
     S --> K[Seed keyword / colour / category]
@@ -106,25 +106,25 @@ flowchart TD
 
 **Design decisions**
 
-- One image = one `upload_id`; upload vectors seed a native search. Suggestions seed category/colours; filters are always open on the setup screen.
+- One image = one upload row; `/analyze` returns an unguessable token and creates the session row that points at it. Upload vectors seed a native search. Suggestions seed category/colours; filters are always open on the setup screen.
 - The query image is uploaded to Vinted best-effort and only its id is stored. A failed upload or `RS_SEED_MODE=keyword` sends the next image-mode search down the keyword fallback.
 - Anchor DINO and FashionCLIP vectors are stored. Image bytes are written only with the dev flag `RS_SAVE_UPLOAD_IMAGES`.
-- The two flows are separate endpoints: `/fetch_initial` requires an upload; `/search_keyword` has no upload field at all and never calls `/analyze`.
+- The two flows are separate endpoints: `/fetch_initial` requires the upload token from `/analyze`; `/search_keyword` has no upload field at all and never calls `/analyze`.
 
 ## Flow 02: Initial search
 
-Turn a keyword and filters into a ranked, persisted candidate pool identified by a `query_id`. Two endpoints share the rest of the pipeline.
+Turn a keyword and filters into a ranked, persisted candidate pool addressed by a session token. Two endpoints share the rest of the pipeline.
 
 ```mermaid
 flowchart TD
-    A[Search Vinted] --> Q[POST /fetch_initial with upload]
+    A[Search Vinted] --> Q[POST /fetch_initial with X-Session-Token]
     A --> K[POST /search_keyword, no upload]
     Q -- image id --> V[(Vinted)]
     K -- search_text --> V
     V --> P[Parse RSC or HTML]
     P -- image --> D[DINO batch RS_DINO_BATCH_SIZE, rank by cosine, upload anchor]
     P -- keyword --> O[Keep scrape order, score 1.0, DINO still computed, no upload]
-    D --> POOL[(Persist full processed pool + query_id, drops not saved)]
+    D --> POOL[(Persist full processed pool + internal query_id, drops not saved)]
     O --> POOL
     POOL --> VO[Native image first 24: Vinted score, stable, scoreless last, not rerank]
     POOL --> KO[Keyword first 24: scrape order]
@@ -138,12 +138,12 @@ flowchart TD
 
 - Native search sends `search_by_image_id` plus filters; `/search_keyword` sends `search_text`. Filters may be ignored by Vinted; there is no local re-filtering. The keyword scraper preserves Vinted's parse order while deduplicating; failed image downloads and dropped DINO batches can still remove items, so first-24 determinism holds for the scraper, not guaranteed final output under failures.
 - Image mode computes DINO vectors for downloaded candidates whose batch succeeds and ranks that processed pool by cosine against the upload. `/search_keyword` also computes DINO vectors for later feedback but keeps scrape order and a neutral score (1.0) before any feedback, and stores `queries.upload_id = NULL`. Failed downloads and `DINO batch failed` drops are not persisted.
-- The query row is written synchronously and its `query_id` is returned to the client; CLIP vectors are backfilled in the background after the response (F10).
+- The query row is written synchronously and the session token is returned to the client; CLIP vectors are backfilled in the background after the response (F10).
 - Every response is capped to 24 items; the cap applies only at the HTTP boundary, stored processed pool is complete, and reranking always uses all stored items. Only the initial native `/fetch_initial` response orders items by Vinted's `vinted_search_score` **within that one response only** — stable descending, scoreless last, not across pages, never exposed to the client, never used in a rerank. Keyword responses keep scrape order before feedback and rerank order afterwards.
 
 ## Flow 03: Feedback and undo
 
-Each tap reranks the stored pool; the third tap also manages catalogue pages. Sessions are keyed by `query_id`, with `upload_id` still accepted for image-mode clients.
+Each tap reranks the stored pool; the third tap also manages catalogue pages. Sessions are keyed by a session token the client holds in memory; the server resolves `query_id`/`upload_id` internally, so a keyword session cannot inherit image vectors.
 
 ```mermaid
 sequenceDiagram
@@ -154,7 +154,7 @@ sequenceDiagram
     participant ML as Rerank
     participant DB as SQLite
 
-    UI->>API: /rerank_batch or /undo_feedback (query_id or upload_id)
+    UI->>API: /rerank_batch or /undo_feedback (X-Session-Token)
     alt undo
         API->>FB: undo and rerank
         FB->>DB: delete last feedback row for query
@@ -162,7 +162,7 @@ sequenceDiagram
     else feedback
         FB->>DB: insert event(s) for query
         Note over UI: 3rd tap: first native rerank reuses pool, later ones fetch a page
-        FB->>V: fetch next page (pages 2–8), fail-soft
+        FB->>V: fetch next page (pages 2–4), fail-soft
         V-->>FB: listings
         FB->>ML: rank and insert unseen
     end
@@ -177,7 +177,7 @@ sequenceDiagram
 
 - Every event reranks all stored items with that query's full feedback history; last-write-wins dedupe happens when the history is folded. Every response is capped to 24 items.
 - Image mode anchors visual intent on the uploaded DINO vector; keyword mode uses the normalised pool mean, recomputed on each rerank. Page merges shift the base; undo removes a feedback event and leaves the pool unchanged. The server resolves the upload id from the query row, so a keyword session cannot inherit image vectors.
-- The client asks for a page on the third tap; the first such request for a native query reuses the stored 96 instead. Later requests fetch pages 2–8, fail-soft, with an in-process cursor keyed by `query_id` (F5).
+- The client asks for a page on the third tap; the first such request for a native query reuses the stored 96 instead. Later requests fetch pages 2–4, fail-soft, with the cursor stored in the `sessions` table (F5). Four pages total per search (one initial plus at most three fetch-more), chosen to bound DINO work per session.
 - Undo deletes the last feedback row for the query, reranks without fetching, gives back one cadence slot, and needs explicit confirmation; aesthetic chips are undone by untoggling them.
 - A new search gets a new `query_id` and fresh feedback. The grid is browse-only; tapping a card opens the item sheet (**More like this** / **Less like this** + trait adjustments); any rating closes it. No match-percentage badge.
 
@@ -219,7 +219,7 @@ sequenceDiagram
     participant DB as SQLite
     participant ML as CLIP + axes
 
-    UI->>API: GET /trait-profile on open (query_id)
+    UI->>API: GET /trait-profile on open (session token)
     API->>P: build_trait_profile
     P->>DB: query pool + optional upload anchor
     P->>ML: ensure CLIP vectors, project axes
@@ -268,17 +268,17 @@ flowchart TD
 | Method | Path | Handler | Notes |
 | --- | --- | --- | --- |
 | `GET` | `/health` | `routes/health.py` | Liveness. |
-| `POST` | `/analyze` | `routes/analyze.py` | Multipart upload; stores anchor vectors and best-effort Vinted image id. |
-| `POST` | `/fetch_initial` | `routes/search.py` | Image only: requires a valid `uploadId`; returns `query_id` and at most 24 items. |
-| `POST` | `/search_keyword` | `routes/search.py` | Keyword only: no upload field; stores a query with `upload_id = NULL`. |
-| `POST` | `/rerank` | `routes/search.py` | Legacy single-event rerank; `query_id` or `upload_id`. |
-| `POST` | `/rerank_batch` | `routes/search.py` | Feedback path; response capped to 24; `query_id` or `upload_id`. |
-| `POST` | `/undo_feedback` | `routes/search.py` | Remove last event for the session and rerank; never fetches. |
-| `GET` | `/feedback/last` | `routes/search.py` | Undo preview by `query_id` or `upload_id`, 404 if none. |
-| `GET` | `/trait-profile` | `routes/search.py` | Debug projections by `query_id` or `upload_id`; needs CLIP vectors. |
+| `POST` | `/analyze` | `routes/analyze.py` | Unauthenticated: stores anchor vectors, mints an unguessable token and creates the session row. Rate-limited by `#74`. |
+| `POST` | `/fetch_initial` | `routes/search.py` | Image only: requires a valid `X-Session-Token` header; resolves the upload from the session; returns the same token and at most 24 items. |
+| `POST` | `/search_keyword` | `routes/search.py` | Keyword only: no upload field; mints a new session token and returns it with at most 24 items. |
+| `POST` | `/rerank` | `routes/search.py` | Legacy single-event rerank; requires `X-Session-Token`; unknown or revoked token → 401. |
+| `POST` | `/rerank_batch` | `routes/search.py` | Feedback path; response capped to 24; requires `X-Session-Token`. |
+| `POST` | `/undo_feedback` | `routes/search.py` | Remove last event for the session and rerank; never fetches; requires `X-Session-Token`. |
+| `GET` | `/feedback/last` | `routes/search.py` | Undo preview by session token; 404 if none. Requires `X-Session-Token`. |
+| `GET` | `/trait-profile` | `routes/search.py` | Debug projections by session token; needs CLIP vectors. Requires `X-Session-Token`. |
 | `GET` | `/` , `/manifest.json` , `/assets/*` | `main.py` | Built client assets. |
 
-No auth, sessions, tokens or ownership checks; ids are enumerable (F6). Feedback, undo and paging are keyed by `query_id`; `upload_id` is accepted for image-mode clients and resolved to that upload's newest query.
+Every session-scoped route requires the `X-Session-Token` header; missing, unknown or revoked tokens → 401. Tokens travel in headers only — never in URLs, query params or logs. Possession of the unguessable token is the authorization (F6): there are no user accounts, no login, and `/analyze` is protected only by rate limits (`#74`). Feedback, undo and paging are keyed by the session's internal query id; numeric ids are never accepted from the client.
 
 ### External boundaries
 
@@ -295,8 +295,8 @@ No auth, sessions, tokens or ownership checks; ids are enumerable (F6). Feedback
 
 | ID | Area | Limitation |
 | --- | --- | --- |
-| **F5** | Feedback & ranking | Page cursor is in-process and capped at page 8. |
-| **F6** | Security | No auth or ownership checks. |
+| **F5** | Feedback & ranking | Page cursor is stored in the `sessions` table and survives a restart, capped at page 4; in-process locks, CLIP/anchor caches and SQLite single-writer remain, so multi-process is still unsupported (`#73`). |
+| **F6** | Security | Enumeration fixed via 160-bit session tokens (`rs_` prefix + 20 CSPRNG bytes, SHA-256 stored at rest); possession of the token is the authorization — no user identity, no login, `/analyze` mints the first token and is rate-limited only (`#74`). Token sharing shares one session (at most four pages). |
 | **F9** | Trait profile | `/trait-profile` fails only when no candidate has CLIP vectors; a missing anchor gives a neutral radar. |
 | **F10** | Search & ranking | CLIP is backfilled after the response; trait/aesthetic/profile requests before completion fall back to on-demand encoding. |
 | **F11** | DINO inference | Default ONNX Runtime int8 backend needs `onnxruntime` + int8 `.onnx` (`/app/data/dinov2-base.int8.onnx`, `RS_DINO_ONNX_PATH`); Docker auto-creates default artifact once on first start into `app-data`, custom paths not auto-created; numeric output is not bit-identical — keep anchor + candidate embeddings on same backend/precision (re-embed once if numerics differ); `RS_DINO_BACKEND=torch` restores original; int8 needs latency + ranking-agreement check. |
@@ -316,9 +316,9 @@ Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/te
 
 | Flow | Closest automated coverage |
 | --- | --- |
-| 01 | `test_smoke.py`, `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `test/components/SearchActionBar.test.tsx`, `test/state/commands.test.ts`; E2E `test/e2e/upload.spec.ts`, `test/e2e/upload-lightbox.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/async.spec.ts`, `test/e2e/error.spec.ts`, `test/e2e/mobile.spec.ts` |
-| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `test/state/commands.test.ts`, `test/App.test.tsx`; E2E `test/e2e/setup.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/smoke.spec.ts` |
-| 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `test/state/search.test.ts`, `test/state/commands.test.ts`; E2E `test/e2e/rating-undo.spec.ts`, `test/e2e/trait-sheet.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/error.spec.ts` |
+| 01 | `test_smoke.py`, `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `test/components/SearchActionBar.test.tsx`, `test/state/commands.test.ts`; E2E `test/e2e/upload.spec.ts`, `test/e2e/upload-lightbox.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/async.spec.ts`, `test/e2e/error.spec.ts`, `test/e2e/mobile.spec.ts`; server `test_smoke.py` (token 401 + cross-session isolation on all session endpoints) |
+| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `test/state/commands.test.ts`, `test/App.test.tsx`; E2E `test/e2e/setup.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/smoke.spec.ts`; server `test_smoke.py` (keyword session mints and returns a token, no upload id accepted) |
+| 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `test/state/search.test.ts`, `test/state/commands.test.ts`; E2E `test/e2e/rating-undo.spec.ts`, `test/e2e/trait-sheet.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/error.spec.ts`; server `test_smoke.py` (missing/invalid/revoked token → 401, two tokens cannot reach each other's feedback) |
 | 04 | `test_traits.py`, `test_aesthetic_scoring.py`, `test_rerank.py`; client `test/state/search.test.ts`; E2E `test/e2e/style-strip.spec.ts`, `test/e2e/trait-sheet.spec.ts` |
 | 05 | `test_profile.py`; E2E `test/e2e/trait-sheet.spec.ts` |
 | 06 | client `test/state/store.test.ts`, `test/state/store.integration.test.tsx`, `test/state/persistence.test.ts`, `test/state/filters.test.ts`, `test/state/analysis.test.ts`, `test/App.test.tsx`; E2E `test/e2e/persistence.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/keyboard-a11y.spec.ts` |

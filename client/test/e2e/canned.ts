@@ -6,7 +6,7 @@ import type { components } from '../../src/types/api';
  */
 export type ItemResponse = components['schemas']['ItemResponse'];
 export type AnalyseAnchorImageResponse = components['schemas']['AnalyseAnchorImageResponse'];
-export type FetchInitialResponse = components['schemas']['FetchInitialResponse'];
+export type SessionResponse = components['schemas']['SessionResponse'];
 export type TraitProfileResponse = components['schemas']['TraitProfileResponse'];
 
 /** Self-contained image; no external network. (Real `FileReader` test image is Step 4.) */
@@ -14,8 +14,8 @@ export const PIXEL_DATA_URI =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#000"/></svg>');
 
-export const UPLOAD_ID = 101;
-export const QUERY_ID = 9001;
+export const UPLOAD_TOKEN = 'rs_upload_101';
+export const SESSION_TOKEN = 'rs_session_9001';
 
 /** Canned `POST /analyze` analysis. */
 export const CANNED_ANALYSIS: AnalyseAnchorImageResponse['analysis'] = {
@@ -27,7 +27,7 @@ export const CANNED_ANALYSIS: AnalyseAnchorImageResponse['analysis'] = {
 };
 
 export const CANNED_ANALYZE_RESPONSE: AnalyseAnchorImageResponse = {
-  upload_id: UPLOAD_ID,
+  token: UPLOAD_TOKEN,
   analysis: CANNED_ANALYSIS,
 };
 
@@ -52,12 +52,12 @@ export const CANNED_POOL: ItemResponse[] = [
 /** Deterministic rerank output: same items, reversed order. */
 export const CANNED_RERANKED_POOL: ItemResponse[] = [...CANNED_POOL].reverse();
 
-export function cannedPoolResponse(queryId: number = QUERY_ID): FetchInitialResponse {
-  return { pool: CANNED_POOL, query_id: queryId };
+export function cannedPoolResponse(sessionToken: string = SESSION_TOKEN): SessionResponse {
+  return { pool: CANNED_POOL, token: sessionToken };
 }
 
-export function cannedRerankResponse(queryId: number = QUERY_ID): FetchInitialResponse {
-  return { pool: CANNED_RERANKED_POOL, query_id: queryId };
+export function cannedRerankResponse(sessionToken: string = SESSION_TOKEN): SessionResponse {
+  return { pool: CANNED_RERANKED_POOL, token: sessionToken };
 }
 
 const TRAIT_KEYS = ['sleeves', 'neckline', 'length', 'pattern', 'fit'] as const;

@@ -67,9 +67,9 @@ test.describe('Step 6: rating + undo', () => {
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect.poll(() => mockApi.requestsTo('undoFeedback').length).toBe(1);
-    const undoBody = mockApi.requestsTo('undoFeedback')[0].body as Record<string, unknown>;
-    expect(undoBody.fetch_more).toBe(false);
-    expect(typeof undoBody.query_id).toBe('number');
+    const undo = mockApi.requestsTo('undoFeedback')[0];
+    expect(undo.body).toEqual({});
+    expect(undo.headers['x-session-token']).toBeDefined();
   });
 
   test('feedback/last 404 safe; no undo when none', async ({ page }) => {

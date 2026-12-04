@@ -86,3 +86,30 @@ class UserUpload:
     @staticmethod
     def from_row(row: Tuple) -> "UserUpload":
         return UserUpload(id=row[0], image_path=row[1])
+
+
+@dataclass
+class SessionDTO:
+    id: int
+    token_hash: str
+    upload_id: Optional[int] = None
+    query_id: Optional[int] = None
+    page_cursor: int = 1
+    first_fetch_skipped: int = 0
+    created_at: Optional[str] = None
+    last_seen_at: Optional[str] = None
+    revoked_at: Optional[str] = None
+
+    @staticmethod
+    def from_row(row) -> "SessionDTO":
+        return SessionDTO(
+            id=row["id"],
+            token_hash=row["token_hash"],
+            upload_id=row["upload_id"],
+            query_id=row["query_id"],
+            page_cursor=row["page_cursor"],
+            first_fetch_skipped=row["first_fetch_skipped"],
+            created_at=row["created_at"],
+            last_seen_at=row["last_seen_at"],
+            revoked_at=row["revoked_at"],
+        )

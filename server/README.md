@@ -151,7 +151,7 @@ A pool whose spread on an axis is flat (`std < 1e-3`) cannot be standardised; th
 A tap only reorders what is already in the pool, so `/rerank` first pulls one more Vinted catalogue page:
 
 - the stored query parameters from `/fetch_initial` are reused with `&page=N`;
-- the cursor starts at page 2 and is capped at page 8 per upload;
+- the cursor starts at page 2 and is capped at page 4 per query;
 - new listings are deduped by URL and merged into the same query;
 - `/fetch_initial` resets the cursor for a new search;
 - a blocked or slow page is logged and the rerank proceeds on the existing pool. Feedback is persisted before the scrape, so it is never lost.

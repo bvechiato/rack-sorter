@@ -60,7 +60,7 @@ function App() {
         {screen === 'setup' ? (
           <main className="setup-screen">
             <section className="setup-stage" aria-label="Set up your search">
-              {search.queryId != null && (
+              {search.sessionToken != null && (
                 <button type="button" className="setup-back" onClick={actions.backToResults}>← Back to results</button>
               )}
               <h1 className="setup-headline">Find something like it.</h1>

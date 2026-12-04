@@ -45,8 +45,8 @@ describe('StateProvider wiring', () => {
       );
     });
     vi.mocked(fetchLastFeedback).mockResolvedValue(null);
-    vi.mocked(searchKeyword).mockResolvedValue({ pool: [], query_id: 11 } as any);
-    vi.mocked(fetchInitial).mockResolvedValue({ pool: [], query_id: 12 } as any);
+    vi.mocked(searchKeyword).mockResolvedValue({ pool: [], token: 'rs_session_11' } as any);
+    vi.mocked(fetchInitial).mockResolvedValue({ pool: [], token: 'rs_session_12' } as any);
     vi.mocked(rerankBatch).mockResolvedValue({ pool: [] } as any);
   });
 
@@ -92,8 +92,8 @@ describe('StateProvider wiring', () => {
     });
     expect(fetchInitial).not.toHaveBeenCalled();
     expect(api.state.analysis.mode).toBe('keyword');
-    expect(api.state.search.queryId).toBe(11);
-    expect(api.state.search.uploadId).toBeNull();
+    expect(api.state.search.sessionToken).toBe('rs_session_11');
+    expect(api.state.search.uploadToken).toBeNull();
   });
 
   it('does not let an upload finishing in keyword mode leak into the keyword session', async () => {
@@ -103,26 +103,23 @@ describe('StateProvider wiring', () => {
     });
 
     vi.mocked(analyzeFile).mockResolvedValueOnce({
-      upload_id: 7,
+      token: 'rs_upload_7',
       analysis: { archetype: 'floral', classified_tags: ['floral'] },
     } as any);
     await act(async () => {
       await api.actions.analyzeImage(new File(['x'], 'shirt.jpg', { type: 'image/jpeg' }));
     });
 
-    expect(api.state.analysis.uploadId).toBe(7);
+    expect(api.state.analysis.uploadToken).toBe('rs_upload_7');
     expect(api.state.analysis.mode).toBe('keyword');
-    expect(api.state.search.queryId).toBe(11);
-    expect(api.state.search.uploadId).toBeNull();
+    expect(api.state.search.sessionToken).toBe('rs_session_11');
+    expect(api.state.search.uploadToken).toBeNull();
 
     await act(async () => {
       await api.actions.submitFeedback('u1', 'MORE');
     });
 
-    expect(rerankBatch).toHaveBeenCalledWith(expect.objectContaining({
-      query_id: 11,
-      upload_id: undefined,
-    }));
+    expect(rerankBatch).toHaveBeenCalledWith(expect.any(Object), 'rs_session_11');
     expect(fetchInitial).not.toHaveBeenCalled();
   });
 });

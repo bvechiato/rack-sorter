@@ -12,8 +12,7 @@ test.describe('Step 6: trait sheet', () => {
     await expect(dialog).toHaveAttribute('aria-modal', 'true');
     await expect(dialog).toBeFocused(); // focus moved in
     await expect.poll(() => mockApi.requestsTo('traitProfile').length).toBeGreaterThanOrEqual(1);
-    const q = mockApi.requestsTo('traitProfile')[0].query;
-    expect(q.query_id).toBeDefined();
+    expect(mockApi.requestsTo('traitProfile')[0].headers['x-session-token']).toBeDefined();
 
     // Esc closes + focus returned to trigger
     await page.keyboard.press('Escape');
