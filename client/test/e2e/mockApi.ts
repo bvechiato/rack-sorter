@@ -3,7 +3,7 @@ import {
   CANNED_ANALYZE_RESPONSE,
   CANNED_POOL,
   CANNED_TRAIT_PROFILE,
-  QUERY_ID,
+  SESSION_TOKEN,
   cannedPoolResponse,
   cannedRerankResponse,
 } from './canned';
@@ -37,6 +37,8 @@ export interface CapturedRequest {
   path: string;
   /** Query params. */
   query: Record<string, string>;
+  /** Request headers, lowercased (includes `x-session-token`). */
+  headers: Record<string, string>;
   /** Parsed JSON body when `Content-Type` is JSON. */
   body: unknown;
   /** Raw body (e.g. multipart `/analyze`, JSON string). */
@@ -94,7 +96,7 @@ export class MockAppApi {
     const spec = ROUTES[endpoint];
     await this.page.route(spec.pattern, async (route, request) => {
       if (request.method() !== spec.method) return route.continue(); // method-checked, like defaults
-      await handler(route, this.capture(endpoint, request.method(), request.url(), request.postData()));
+      await handler(route, this.capture(endpoint, request.method(), request.url(), request.postData(), request.headers()));
     });
   }
 
@@ -110,7 +112,13 @@ export class MockAppApi {
     );
   }
 
-  capture(endpoint: Endpoint, method: string, url: string, rawBody: string | null): CapturedRequest {
+  capture(
+    endpoint: Endpoint,
+    method: string,
+    url: string,
+    rawBody: string | null,
+    headers: Record<string, string>,
+  ): CapturedRequest {
     const parsed = new URL(url);
     const query: Record<string, string> = {};
     parsed.searchParams.forEach((value, key) => { query[key] = value; });
@@ -121,7 +129,7 @@ export class MockAppApi {
     }
 
     const captured: CapturedRequest = {
-      endpoint, method, url, path: parsed.pathname, query, body, rawBody,
+      endpoint, method, url, path: parsed.pathname, query, headers, body, rawBody,
     };
     this.requests.push(captured);
     return captured;
@@ -135,18 +143,16 @@ function defaultHandler(endpoint: Endpoint): RouteHandler {
       case 'analyze':
         return json(route, CANNED_ANALYZE_RESPONSE);
       case 'fetchInitial': {
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        const queryId = typeof body.query_id === 'number' ? body.query_id : QUERY_ID;
-        return json(route, cannedPoolResponse(queryId));
+        const sessionToken = request.headers['x-session-token'] ?? SESSION_TOKEN;
+        return json(route, cannedPoolResponse(sessionToken));
       }
       case 'searchKeyword':
-        return json(route, cannedPoolResponse(QUERY_ID));
+        return json(route, cannedPoolResponse(SESSION_TOKEN));
       case 'rerank':
       case 'rerankBatch':
       case 'undoFeedback': {
-        const body = (request.body ?? {}) as Record<string, unknown>;
-        const queryId = typeof body.query_id === 'number' ? body.query_id : QUERY_ID;
-        return json(route, cannedRerankResponse(queryId));
+        const sessionToken = request.headers['x-session-token'] ?? SESSION_TOKEN;
+        return json(route, cannedRerankResponse(sessionToken));
       }
       case 'feedbackLast':
         return json(route, { detail: 'Not Found' }, 404); // no undo yet
@@ -183,7 +189,7 @@ export async function installMockAppApi(
     const handler = overrides[overrideKey] ?? defaultHandler(endpoint);
     await page.route(spec.pattern, async (route, request) => {
       if (request.method() !== spec.method) return route.continue();
-      const captured = api.capture(endpoint, request.method(), request.url(), request.postData());
+      const captured = api.capture(endpoint, request.method(), request.url(), request.postData(), request.headers());
       await handler(route, captured);
     });
   }

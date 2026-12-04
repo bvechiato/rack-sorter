@@ -6,9 +6,8 @@ from service.traits import Trait
 
 
 class FetchInitialRequest(BaseModel):
-    """Image-seeded search: the upload carries the anchor vectors."""
+    """Image-seeded search: the upload is resolved from the session token header."""
 
-    uploadId: int
     keyword: str
     selectedSizes: str
     selectedCategory: str
@@ -37,8 +36,17 @@ class ItemResponse(BaseModel):
 
 
 class FetchInitialResponse(BaseModel):
+    """Internal service result: services are keyed by query id, never by token."""
+
     pool: list[ItemResponse]
     query_id: int
+
+
+class SessionResponse(BaseModel):
+    """Public response: the client gets a token, never a numeric session id."""
+
+    pool: list[ItemResponse]
+    token: str
 
 
 class AnalyseResponse(BaseModel):
@@ -50,15 +58,13 @@ class AnalyseResponse(BaseModel):
 
 
 class AnalyseAnchorImageResponse(BaseModel):
-    upload_id: int
+    token: str
     analysis: AnalyseResponse
 
 
 class RerankRequest(BaseModel):
-    """A feedback request scoped by query (keyword mode) or upload (image mode)."""
+    """A feedback request scoped by the session token header, not by client ids."""
 
-    query_id: Optional[int] = None
-    upload_id: Optional[int] = None
     item_url: str
     feedback_type: Literal["MORE", "LESS"]
     concept: Optional[Trait] = None
@@ -81,8 +87,6 @@ class FeedbackEvent(BaseModel):
 
 
 class BatchRerankRequest(BaseModel):
-    query_id: Optional[int] = None
-    upload_id: Optional[int] = None
     # Applied as one unit: one extra page is fetched and one rerank is returned, so the
     # client refreshes exactly once no matter how many traits were queued.
     feedback: list[FeedbackEvent]
@@ -90,8 +94,6 @@ class BatchRerankRequest(BaseModel):
 
 
 class UndoFeedbackRequest(BaseModel):
-    query_id: Optional[int] = None
-    upload_id: Optional[int] = None
     # Undo never pulls an extra catalogue page; it only removes the last steering event
     # and re-ranks the existing pool, keeping add-then-undo cadence-neutral.
     fetch_more: bool = False

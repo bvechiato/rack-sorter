@@ -69,7 +69,7 @@ export interface paths {
         put?: never;
         /**
          * Search Keyword
-         * @description Keyword-only search: no upload field exists, so ranking uses pool-mean anchors.
+         * @description Keyword-only search: no upload exists, so ranking uses pool-mean anchors.
          */
         post: operations["search_keyword_search_keyword_post"];
         delete?: never;
@@ -212,8 +212,8 @@ export interface components {
     schemas: {
         /** AnalyseAnchorImageResponse */
         AnalyseAnchorImageResponse: {
-            /** Upload Id */
-            upload_id: number;
+            /** Token */
+            token: string;
             analysis: components["schemas"]["AnalyseResponse"];
         };
         /** AnalyseResponse */
@@ -231,10 +231,6 @@ export interface components {
         };
         /** BatchRerankRequest */
         BatchRerankRequest: {
-            /** Query Id */
-            query_id?: number | null;
-            /** Upload Id */
-            upload_id?: number | null;
             /** Feedback */
             feedback: components["schemas"]["FeedbackEvent"][];
             /**
@@ -274,11 +270,9 @@ export interface components {
         };
         /**
          * FetchInitialRequest
-         * @description Image-seeded search: the upload carries the anchor vectors.
+         * @description Image-seeded search: the upload is resolved from the session token header.
          */
         FetchInitialRequest: {
-            /** Uploadid */
-            uploadId: number;
             /** Keyword */
             keyword: string;
             /** Selectedsizes */
@@ -291,13 +285,6 @@ export interface components {
             maxPrice: string;
             /** Selectedconditions */
             selectedConditions: string;
-        };
-        /** FetchInitialResponse */
-        FetchInitialResponse: {
-            /** Pool */
-            pool: components["schemas"]["ItemResponse"][];
-            /** Query Id */
-            query_id: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -337,13 +324,9 @@ export interface components {
         };
         /**
          * RerankRequest
-         * @description A feedback request scoped by query (keyword mode) or upload (image mode).
+         * @description A feedback request scoped by the session token header, not by client ids.
          */
         RerankRequest: {
-            /** Query Id */
-            query_id?: number | null;
-            /** Upload Id */
-            upload_id?: number | null;
             /** Item Url */
             item_url: string;
             /**
@@ -358,6 +341,16 @@ export interface components {
              * @default true
              */
             fetch_more: boolean;
+        };
+        /**
+         * SessionResponse
+         * @description Public response: the client gets a token, never a numeric session id.
+         */
+        SessionResponse: {
+            /** Pool */
+            pool: components["schemas"]["ItemResponse"][];
+            /** Token */
+            token: string;
         };
         /**
          * TraitProfileResponse
@@ -385,10 +378,6 @@ export interface components {
         };
         /** UndoFeedbackRequest */
         UndoFeedbackRequest: {
-            /** Query Id */
-            query_id?: number | null;
-            /** Upload Id */
-            upload_id?: number | null;
             /**
              * Fetch More
              * @default false
@@ -471,7 +460,9 @@ export interface operations {
     fetch_initial_fetch_initial_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Session-Token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -487,7 +478,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FetchInitialResponse"];
+                    "application/json": components["schemas"]["SessionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -520,7 +511,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FetchInitialResponse"];
+                    "application/json": components["schemas"]["SessionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -537,7 +528,9 @@ export interface operations {
     rerank_pool_rerank_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Session-Token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -570,7 +563,9 @@ export interface operations {
     rerank_batch_rerank_batch_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Session-Token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -603,11 +598,11 @@ export interface operations {
     trait_profile_trait_profile_get: {
         parameters: {
             query?: {
-                query_id?: number | null;
-                upload_id?: number | null;
                 item_url?: string | null;
             };
-            header?: never;
+            header?: {
+                "X-Session-Token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -636,7 +631,9 @@ export interface operations {
     undo_feedback_undo_feedback_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Session-Token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -668,11 +665,10 @@ export interface operations {
     };
     last_feedback_feedback_last_get: {
         parameters: {
-            query?: {
-                query_id?: number | null;
-                upload_id?: number | null;
+            query?: never;
+            header?: {
+                "X-Session-Token"?: string | null;
             };
-            header?: never;
             path?: never;
             cookie?: never;
         };

@@ -1,21 +1,29 @@
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
 
 from api.models import (
     BatchRerankRequest,
     FeedbackEvent,
     FetchInitialRequest,
-    FetchInitialResponse,
     KeywordSearchRequest,
     RerankRequest,
+    SessionResponse,
     TraitProfileResponse,
     UndoFeedbackRequest,
 )
+from api.tokens import hash_token, new_token
+from dtos import SessionDTO
 from model.mapper import to_ItemResponse
 from model.repository.feedback import get_last_feedback_for_query
-from model.repository.query import get_query_by_id, get_query_by_upload_id
+from model.repository.query import get_query_by_id
+from model.repository.session import (
+    UnknownTokenError,
+    attach_query,
+    create_session,
+    get_session_by_token_hash,
+)
 from service.background_clip import backfill_clip_for_query
 from service.display import display_items
 from service.eval_db import save_query_to_db
@@ -28,59 +36,75 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+def _get_session(session_token: Optional[str]) -> SessionDTO:
+    """Resolve the only credential the API accepts. No client ids are trusted."""
+    if not session_token:
+        raise HTTPException(status_code=401, detail="session token is required")
+    try:
+        return get_session_by_token_hash(hash_token(session_token))
+    except UnknownTokenError:
+        raise HTTPException(status_code=401, detail="invalid or revoked session token")
 
-def _resolve_session(query_id: Optional[int], upload_id: Optional[int]) -> tuple[int, Optional[int]]:
-    """Resolve one search session from a query id (keyword) or an upload id (image).
 
-    The upload id returned here always comes from the query row, never from the
-    feedback request, so a keyword session cannot inherit an image anchor.
+def _resolve_session(session_token: Optional[str]) -> tuple[int, Optional[int]]:
+    """Return the session's query id and its upload id from the query row.
+
+    The upload id always comes from the query row, never from the request, so a
+    keyword session cannot inherit an image anchor.
     """
-    if query_id is not None:
-        try:
-            query = get_query_by_id(query_id)
-        except ValueError as e:
-            raise HTTPException(status_code=404, detail=str(e))
-        return query.id, query.upload_id
-    if upload_id is not None:
-        try:
-            query = get_query_by_upload_id(upload_id)
-        except ValueError as e:
-            raise HTTPException(status_code=404, detail=str(e))
-        return query.id, upload_id
-    raise HTTPException(status_code=422, detail="query_id or upload_id is required")
+    session = _get_session(session_token)
+    if session.query_id is None:
+        raise HTTPException(status_code=401, detail="session has no search query")
+    try:
+        query = get_query_by_id(session.query_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return query.id, query.upload_id
 
 
 @router.post("/fetch_initial")
-async def fetch_initial(bg_tasks: BackgroundTasks, request: FetchInitialRequest) -> FetchInitialResponse:
-    if request.uploadId is None or request.uploadId <= 0:
-        raise HTTPException(status_code=422, detail="a valid uploadId is required")
+async def fetch_initial(
+    bg_tasks: BackgroundTasks,
+    request: FetchInitialRequest,
+    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+) -> SessionResponse:
+    session = _get_session(x_session_token)
+    if session.upload_id is None:
+        raise HTTPException(status_code=401, detail="session has no upload")
 
     processed_items, query_params = build_ranked_pool(request)
     logger.info("Constructed Query Parameters: %s", query_params)
     query_id = save_query_to_db(
-        request.uploadId, request.keyword.replace(" ", "+"), query_params, processed_items
+        session.upload_id, request.keyword.replace(" ", "+"), query_params, processed_items
     )
+    attach_query(session.id, query_id)
     bg_tasks.add_task(backfill_clip_for_query, query_id)
     reset_page_cursor(query_id)
     visible = display_items(processed_items, query_params, order_by_vinted=True)
-    return FetchInitialResponse(pool=to_ItemResponse(visible), query_id=query_id)
+    return SessionResponse(pool=to_ItemResponse(visible), token=x_session_token)
 
 
 @router.post("/search_keyword")
-async def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchRequest) -> FetchInitialResponse:
-    """Keyword-only search: no upload field exists, so ranking uses pool-mean anchors."""
+async def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchRequest) -> SessionResponse:
+    """Keyword-only search: no upload exists, so ranking uses pool-mean anchors."""
     processed_items, query_params = build_ranked_pool(request, keyword_mode=True)
     logger.info("Constructed keyword Query Parameters: %s", query_params)
     query_id = save_query_to_db(None, request.keyword.replace(" ", "+"), query_params, processed_items)
+    token = new_token()
+    create_session(hash_token(token), query_id=query_id)
     bg_tasks.add_task(backfill_clip_for_query, query_id)
     reset_page_cursor(query_id)
     visible = display_items(processed_items, query_params, order_by_vinted=False)
-    return FetchInitialResponse(pool=to_ItemResponse(visible), query_id=query_id)
+    return SessionResponse(pool=to_ItemResponse(visible), token=token)
 
 
 @router.post("/rerank")
-async def rerank_pool(request: RerankRequest, bg_tasks: BackgroundTasks):
-    session_id, upload_id = _resolve_session(request.query_id, request.upload_id)
+async def rerank_pool(
+    request: RerankRequest,
+    bg_tasks: BackgroundTasks,
+    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+):
+    session_id, upload_id = _resolve_session(x_session_token)
     logger.info(
         "Received rerank request: TYPE=%s ON=%s %s Query=%s Upload=%s",
         request.feedback_type,
@@ -90,7 +114,7 @@ async def rerank_pool(request: RerankRequest, bg_tasks: BackgroundTasks):
         upload_id,
     )
     try:
-        return apply_feedback_and_rerank(
+        result = apply_feedback_and_rerank(
             session_id,
             [
                 FeedbackEvent(
@@ -103,34 +127,39 @@ async def rerank_pool(request: RerankRequest, bg_tasks: BackgroundTasks):
             upload_id=upload_id,
             schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
         )
+        return SessionResponse(pool=result.pool, token=x_session_token)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}")
 
 
 @router.post("/rerank_batch")
-async def rerank_batch(request: BatchRerankRequest, bg_tasks: BackgroundTasks):
-    session_id, upload_id = _resolve_session(request.query_id, request.upload_id)
+async def rerank_batch(
+    request: BatchRerankRequest,
+    bg_tasks: BackgroundTasks,
+    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+):
+    session_id, upload_id = _resolve_session(x_session_token)
     logger.info("Received batch rerank: %d event(s) for query %s", len(request.feedback), session_id)
     try:
-        return apply_feedback_and_rerank(
+        result = apply_feedback_and_rerank(
             session_id,
             request.feedback,
             request.fetch_more,
             upload_id=upload_id,
             schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
         )
+        return SessionResponse(pool=result.pool, token=x_session_token)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}")
 
 
 @router.get("/trait-profile")
 async def trait_profile(
-    query_id: Optional[int] = Query(default=None),
-    upload_id: Optional[int] = Query(default=None),
     item_url: Optional[str] = Query(default=None),
+    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
 ) -> TraitProfileResponse:
     """Debug view: where the anchor and the current top results sit on every trait axis."""
-    session_id, resolved_upload_id = _resolve_session(query_id, upload_id)
+    session_id, resolved_upload_id = _resolve_session(x_session_token)
     try:
         return TraitProfileResponse(
             **build_trait_profile(session_id, item_url=item_url, upload_id=resolved_upload_id)
@@ -140,12 +169,16 @@ async def trait_profile(
 
 
 @router.post("/undo_feedback")
-async def undo_feedback(request: UndoFeedbackRequest):
+async def undo_feedback(
+    request: UndoFeedbackRequest,
+    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+):
     """Remove the last feedback event for a session and re-rank without fetching."""
-    session_id, upload_id = _resolve_session(request.query_id, request.upload_id)
+    session_id, upload_id = _resolve_session(x_session_token)
     logger.info("Received undo feedback for query %s", session_id)
     try:
-        return undo_feedback_and_rerank(session_id, upload_id=upload_id)
+        result = undo_feedback_and_rerank(session_id, upload_id=upload_id)
+        return SessionResponse(pool=result.pool, token=x_session_token)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -153,12 +186,9 @@ async def undo_feedback(request: UndoFeedbackRequest):
 
 
 @router.get("/feedback/last")
-async def last_feedback(
-    query_id: Optional[int] = Query(default=None),
-    upload_id: Optional[int] = Query(default=None),
-):
+async def last_feedback(x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token")):
     """Return the most recent feedback event for a session (undo preview), or 404."""
-    session_id, _upload_id = _resolve_session(query_id, upload_id)
+    session_id, _upload_id = _resolve_session(x_session_token)
     fb = get_last_feedback_for_query(session_id)
     if fb is None:
         raise HTTPException(status_code=404, detail="no feedback to undo")

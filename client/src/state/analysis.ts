@@ -8,7 +8,7 @@ export interface AnalysisState {
   loading: boolean;
   suggestedColours: string[];
   suggestedCategory: string | null;
-  uploadId: number | null;
+  uploadToken: string | null;
 }
 
 /** The analysis payload is parsed into display-ready suggestions by the reducer. */
@@ -28,7 +28,7 @@ export const initialAnalysisState: AnalysisState = {
   loading: false,
   suggestedColours: [],
   suggestedCategory: null,
-  uploadId: null,
+  uploadToken: null,
 };
 
 export type AnalysisAction =
@@ -37,7 +37,7 @@ export type AnalysisAction =
   | { type: 'KEYWORD_CHANGED'; value: string }
   | { type: 'KEYWORD_SELECTED'; value: string }
   | { type: 'UPLOAD_START' }
-  | { type: 'UPLOAD_SUCCESS'; uploadId: number; analysis: AnalysisPayload }
+  | { type: 'UPLOAD_SUCCESS'; uploadToken: string; analysis: AnalysisPayload }
   | { type: 'UPLOAD_FAILURE' };
 
 export function analysisReducer(state: AnalysisState, action: AnalysisAction): AnalysisState {
@@ -65,7 +65,7 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       return {
         ...state,
         loading: false,
-        uploadId: action.uploadId,
+        uploadToken: action.uploadToken,
         confirmedKeyword: analysis.archetype,
         // The archetype is also the first classified tag; duplicates would render twice.
         suggestedKeywords: [...new Set(analysis.classified_tags ?? [])],

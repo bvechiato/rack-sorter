@@ -9,7 +9,7 @@ describe('root store', () => {
   it('fans one analysis result out to filters and the panel', () => {
     const state = appReducer(createInitialState(), {
       type: 'UPLOAD_SUCCESS',
-      uploadId: 1,
+      uploadToken: 'rs_upload_1',
       analysis: {
         archetype: 'striped',
         colour_archetype: 'Blue',
@@ -40,17 +40,17 @@ describe('root store', () => {
   it('keeps a late upload in analysis without attaching it to the keyword session', () => {
     const keyword = appReducer(createInitialState(), { type: 'MODE_CHANGED', value: 'keyword' });
     const scraped = appReducer(keyword, {
-      type: 'SCRAPE_SUCCESS', pool: [], queryId: 7, uploadId: null,
+      type: 'SCRAPE_SUCCESS', pool: [], sessionToken: 'rs_session_7', uploadToken: null,
     });
     const uploaded = appReducer(scraped, {
       type: 'UPLOAD_SUCCESS',
-      uploadId: 4,
+      uploadToken: 'rs_upload_4',
       analysis: { archetype: 'floral' },
     });
 
-    expect(uploaded.analysis.uploadId).toBe(4);
-    expect(uploaded.search.queryId).toBe(7);
-    expect(uploaded.search.uploadId).toBeNull();
+    expect(uploaded.analysis.uploadToken).toBe('rs_upload_4');
+    expect(uploaded.search.sessionToken).toBe('rs_session_7');
+    expect(uploaded.search.uploadToken).toBeNull();
   });
 
   it('keeps a late upload out of the keyword-mode keyword, suggestions, filters and panel', () => {
@@ -59,12 +59,12 @@ describe('root store', () => {
     keyword = appReducer(keyword, { type: 'SET_MAX_PRICE', value: '50' });
     keyword = appReducer(keyword, { type: 'SET_CATEGORY', value: 'Tops' });
     keyword = appReducer(keyword, {
-      type: 'SCRAPE_SUCCESS', pool: [], queryId: 7, uploadId: null,
+      type: 'SCRAPE_SUCCESS', pool: [], sessionToken: 'rs_session_7', uploadToken: null,
     });
 
     const uploaded = appReducer(keyword, {
       type: 'UPLOAD_SUCCESS',
-      uploadId: 4,
+      uploadToken: 'rs_upload_4',
       analysis: {
         archetype: 'floral',
         classified_tags: ['floral', 'boho'],
@@ -75,7 +75,7 @@ describe('root store', () => {
 
     // The photo is kept for the image session, but nothing from the analysis can
     // rewrite what the keyword session was showing.
-    expect(uploaded.analysis.uploadId).toBe(4);
+    expect(uploaded.analysis.uploadToken).toBe('rs_upload_4');
     expect(uploaded.analysis.confirmedKeyword).toBe('boho');
     expect(uploaded.analysis.suggestedKeywords).toEqual([]);
     expect(uploaded.analysis.showSuggestions).toBe(false);
@@ -83,13 +83,13 @@ describe('root store', () => {
     expect(uploaded.filters.selectedCategory).toBe('Tops');
     expect(uploaded.filters.selectedColors).toEqual([]);
     expect(uploaded.ui.screen).toBe('empty');
-    expect(uploaded.search.queryId).toBe(7);
-    expect(uploaded.search.uploadId).toBeNull();
+    expect(uploaded.search.sessionToken).toBe('rs_session_7');
+    expect(uploaded.search.uploadToken).toBeNull();
   });
 
   it('returns to the last results from setup without re-searching', () => {
     let state = appReducer(createInitialState(), {
-      type: 'SCRAPE_SUCCESS', pool: [{ url: 'u1' } as any], queryId: 5, uploadId: null,
+      type: 'SCRAPE_SUCCESS', pool: [{ url: 'u1' } as any], sessionToken: 'rs_session_5', uploadToken: null,
     });
     expect(state.ui.screen).toBe('results');
 
@@ -98,7 +98,7 @@ describe('root store', () => {
 
     state = appReducer(state, { type: 'BACK_TO_RESULTS' });
     expect(state.ui.screen).toBe('results');
-    expect(state.search.queryId).toBe(5);
+    expect(state.search.sessionToken).toBe('rs_session_5');
     expect(state.search.products).toHaveLength(1);
   });
 
@@ -107,20 +107,20 @@ describe('root store', () => {
     const otherProfile = { axes: [1] } as unknown as TraitProfile;
 
     let state = appReducer(createInitialState(), {
-      type: 'UPLOAD_SUCCESS', uploadId: 1, analysis: { archetype: 'striped' },
+      type: 'UPLOAD_SUCCESS', uploadToken: 'rs_upload_1', analysis: { archetype: 'striped' },
     });
     state = appReducer(state, {
-      type: 'SCRAPE_SUCCESS', pool: [], queryId: 5, uploadId: 1,
+      type: 'SCRAPE_SUCCESS', pool: [], sessionToken: 'rs_session_5', uploadToken: 'rs_upload_1',
     });
 
     // A response for another query arrives late: it is dropped entirely.
     const stale = appReducer(state, {
-      type: 'PROFILE_LOAD_SUCCESS', profile: otherProfile, queryId: 6,
+      type: 'PROFILE_LOAD_SUCCESS', profile: otherProfile, sessionToken: 'rs_session_6',
     });
     expect(stale).toBe(state);
 
     const loaded = appReducer(state, {
-      type: 'PROFILE_LOAD_SUCCESS', profile: imageProfile, queryId: 5,
+      type: 'PROFILE_LOAD_SUCCESS', profile: imageProfile, sessionToken: 'rs_session_5',
     });
     expect(loaded.search.traitProfile).toBe(imageProfile);
   });

@@ -3,10 +3,13 @@ import { pickAnchorImage } from './upload';
 import { keywordSearch } from './flow';
 
 test.describe('Step 6: search', () => {
-  test('keyword mode -> POST /search_keyword, no upload; image mode -> POST /fetch_initial + uploadId', async ({ page, mockApi }) => {
+  test('keyword mode -> POST /search_keyword, no upload; image mode -> POST /fetch_initial + X-Session-Token', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
-    const kw = mockApi.requestsTo('searchKeyword')[0].body as Record<string, unknown>;
-    expect('uploadId' in kw).toBe(false);
+    const kwReq = mockApi.requestsTo('searchKeyword')[0];
+    const kw = kwReq.body as Record<string, unknown>;
+    expect('uploadToken' in kw).toBe(false);
+    // keyword-only search mints a fresh session, so it sends no existing token header
+    expect(kwReq.headers['x-session-token']).toBeUndefined();
     expect(mockApi.requestsTo('fetchInitial').length).toBe(0);
 
     // image mode
@@ -14,8 +17,9 @@ test.describe('Step 6: search', () => {
     await pickAnchorImage(page);
     await page.getByRole('button', { name: 'Search Vinted' }).click();
     await expect(page.locator('.results-screen')).toBeVisible();
-    const fi = mockApi.requestsTo('fetchInitial')[0].body as Record<string, unknown>;
-    expect(fi.uploadId).toBe(101);
+    const fi = mockApi.requestsTo('fetchInitial')[0];
+    expect('uploadToken' in (fi.body as object)).toBe(false);
+    expect(fi.headers['x-session-token']).toBeDefined();
     expect(mockApi.requestsTo('searchKeyword').length).toBe(1); // unchanged
   });
 

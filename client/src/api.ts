@@ -3,14 +3,18 @@ import { components } from './types/api';
 type AnalyseAnchorImageResponse = components['schemas']['AnalyseAnchorImageResponse'];
 type FetchInitialRequest = components['schemas']['FetchInitialRequest'];
 type KeywordSearchRequest = components['schemas']['KeywordSearchRequest'];
-type FetchInitialResponse = components['schemas']['FetchInitialResponse'];
-type BatchRerankRequest = components['schemas']['BatchRerankRequest'];
+type SessionResponse = components['schemas']['SessionResponse'];
 type TraitProfileResponse = components['schemas']['TraitProfileResponse'];
+type BatchRerankRequest = components['schemas']['BatchRerankRequest'];
 
 const API_HOST = window.location.origin;
+const SESSION_HEADER = 'X-Session-Token';
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new Error('Session expired. Start a new search.');
+    }
     if (res.status === 0) {
       throw new Error('Backend server not running.');
     }
@@ -20,58 +24,59 @@ async function handleResponse<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+function post<T>(path: string, body: unknown, sessionToken?: string): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (sessionToken) headers[SESSION_HEADER] = sessionToken;
+  return fetch(`${API_HOST}${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  }).then(handleResponse<T>);
+}
+
 export async function analyzeFile(file: File): Promise<AnalyseAnchorImageResponse> {
   const formData = new FormData();
   formData.append('file', file);
-
+  // /analyze mints the first token; no credential exists before it.
   const res = await fetch(`${API_HOST}/analyze`, { method: 'POST', body: formData });
   return await handleResponse<AnalyseAnchorImageResponse>(res);
 }
 
-export async function fetchInitial(data: FetchInitialRequest): Promise<FetchInitialResponse> {
-  const res = await fetch(`${API_HOST}/fetch_initial`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data)
-  });
-  return await handleResponse<FetchInitialResponse>(res);
+export function fetchInitial(data: FetchInitialRequest, uploadToken: string): Promise<SessionResponse> {
+  return post<SessionResponse>('/fetch_initial', data, uploadToken);
 }
 
-export async function searchKeyword(data: KeywordSearchRequest): Promise<FetchInitialResponse> {
-  const res = await fetch(`${API_HOST}/search_keyword`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data)
-  });
-  return await handleResponse<FetchInitialResponse>(res);
+export function searchKeyword(data: KeywordSearchRequest): Promise<SessionResponse> {
+  return post<SessionResponse>('/search_keyword', data);
 }
 
-export async function rerankBatch(data: BatchRerankRequest): Promise<FetchInitialResponse> {
+export function rerankBatch(data: BatchRerankRequest, sessionToken: string): Promise<SessionResponse> {
   // One request for every queued pick: the server fetches one page and reranks once,
   // so the grid updates a single time.
-  const res = await fetch(`${API_HOST}/rerank_batch`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-  return await handleResponse<FetchInitialResponse>(res);
+  return post<SessionResponse>('/rerank_batch', data, sessionToken);
 }
 
 export async function fetchTraitProfile(
-  queryId: number,
-  uploadId: number | null,
+  sessionToken: string,
   itemUrl?: string,
 ): Promise<TraitProfileResponse> {
-  const params = new URLSearchParams({ query_id: String(queryId) });
-  if (uploadId !== null) params.set('upload_id', String(uploadId));
+  const params = new URLSearchParams();
   if (itemUrl) params.set('item_url', itemUrl);
+  const suffix = params.toString() ? `?${params.toString()}` : '';
 
-  const res = await fetch(`${API_HOST}/trait-profile?${params.toString()}`);
+  const res = await fetch(`${API_HOST}/trait-profile${suffix}`, {
+    headers: { [SESSION_HEADER]: sessionToken },
+  });
   return await handleResponse<TraitProfileResponse>(res);
 }
 
-export async function fetchLastFeedback(queryId: number) {
-  const res = await fetch(`${API_HOST}/feedback/last?query_id=${queryId}`);
+export async function fetchLastFeedback(sessionToken: string) {
+  const res = await fetch(`${API_HOST}/feedback/last`, {
+    headers: { [SESSION_HEADER]: sessionToken },
+  });
+  if (res.status === 401) {
+    throw new Error('Session expired. Start a new search.');
+  }
   if (res.status === 404) return null;
   if (!res.ok) {
     const error = await res.json().catch(() => ({}));
@@ -80,11 +85,6 @@ export async function fetchLastFeedback(queryId: number) {
   return res.json();
 }
 
-export async function undoFeedback(data: { query_id: number; upload_id?: number | null; fetch_more?: boolean }) {
-  const res = await fetch(`${API_HOST}/undo_feedback`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-  return await handleResponse<FetchInitialResponse>(res);
+export function undoFeedback(sessionToken: string): Promise<SessionResponse> {
+  return post<SessionResponse>('/undo_feedback', {}, sessionToken);
 }

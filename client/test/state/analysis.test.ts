@@ -14,7 +14,7 @@ describe('analysisReducer', () => {
 
     const done = analysisReducer(started, {
       type: 'UPLOAD_SUCCESS',
-      uploadId: 7,
+      uploadToken: 'rs_upload_7',
       analysis: {
         archetype: 'long sleeve',
         classified_tags: ['long sleeve', 'striped', 'long sleeve'],
@@ -25,7 +25,7 @@ describe('analysisReducer', () => {
     });
 
     expect(done.loading).toBe(false);
-    expect(done.uploadId).toBe(7);
+    expect(done.uploadToken).toBe('rs_upload_7');
     expect(done.confirmedKeyword).toBe('long sleeve');
     expect(done.suggestedKeywords).toEqual(['long sleeve', 'striped']);
     expect(done.suggestedColours).toEqual(['Blue', 'Red']);
@@ -53,7 +53,7 @@ describe('analysisReducer', () => {
     });
     const uploaded = analysisReducer(typed, {
       type: 'UPLOAD_SUCCESS',
-      uploadId: 3,
+      uploadToken: 'rs_upload_3',
       analysis: {
         archetype: 'striped',
         classified_tags: ['striped', 'boho'],
@@ -67,7 +67,7 @@ describe('analysisReducer', () => {
     expect(switched).toMatchObject({
       mode: 'keyword',
       confirmedKeyword: 'striped',
-      uploadId: 3,
+      uploadToken: 'rs_upload_3',
       suggestedKeywords: ['striped', 'boho'],
       suggestedColours: ['Blue'],
       suggestedCategory: 'Tops',

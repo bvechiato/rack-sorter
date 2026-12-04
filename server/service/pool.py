@@ -12,6 +12,7 @@ from typing import Dict
 
 from model.repository.query import get_query_by_id
 from model.repository.search_items import get_item_urls_for_query, insert_search_items
+from model.repository.session import get_page_state_by_query_id, set_page_state_for_query_id
 from service.display import is_native_query
 from service.native_search import fetch_image_search_page
 from service.rank import process_and_rank_pool
@@ -21,17 +22,12 @@ from service.timing import timed
 logger = logging.getLogger(__name__)
 
 # Page 1 arrives with `/fetch_initial`; feedback walks 2, 3, … until the cap.
-MAX_PAGE = 8
+MAX_PAGE = 4
 
-# In-process cursor per query. A restart replays a page, which the URL merge makes
-# harmless (it simply yields zero new rows), so no extra schema is needed.
-_page_cursor: Dict[int, int] = {}
+# Page state lives in the sessions table so it survives a restart. The lock is
+# still per query and in-process: the app remains single-process (#73).
 _locks: Dict[int, threading.Lock] = {}
 _locks_guard = threading.Lock()
-
-# The first third-tap fetch of a native search reuses the stored page instead of
-# paying for a new one. Later taps keep the original cadence.
-_first_fetch_skipped: set[int] = set()
 
 
 def _lock_for(query_id: int) -> threading.Lock:
@@ -41,9 +37,7 @@ def _lock_for(query_id: int) -> threading.Lock:
 
 def reset_page_cursor(query_id: int) -> None:
     """Restart paging at page 2 for a fresh search."""
-    _page_cursor.pop(query_id, None)
-    with _locks_guard:
-        _first_fetch_skipped.discard(query_id)
+    set_page_state_for_query_id(query_id, 1, False)
 
 
 def should_skip_first_fetch(query_id: int) -> bool:
@@ -59,10 +53,10 @@ def should_skip_first_fetch(query_id: int) -> bool:
         return False
     if not is_native_query(query.query_params):
         return False
-    with _locks_guard:
-        if query_id in _first_fetch_skipped:
-            return False
-        _first_fetch_skipped.add(query_id)
+    cursor, skipped = get_page_state_by_query_id(query_id)
+    if skipped:
+        return False
+    set_page_state_for_query_id(query_id, cursor, True)
     logger.info("First feedback rerank for query %d reuses the stored pool", query_id)
     return True
 
@@ -75,7 +69,8 @@ def fetch_more_for_query(query_id: int) -> int:
             logger.warning("Fetch-more skipped for query %s: no stored query params", query_id)
             return 0
 
-        page = _page_cursor.get(query_id, 1) + 1
+        cursor, skipped = get_page_state_by_query_id(query_id)
+        page = cursor + 1
         if page > MAX_PAGE:
             logger.info("Fetch-more exhausted for query %s at page cap %s", query_id, MAX_PAGE)
             return 0
@@ -91,7 +86,7 @@ def fetch_more_for_query(query_id: int) -> int:
                     query_id,
                     native_page.total_pages,
                 )
-                _page_cursor[query_id] = page
+                set_page_state_for_query_id(query_id, page, skipped)
                 return 0
             scraped = native_page.items
         else:
@@ -110,7 +105,7 @@ def fetch_more_for_query(query_id: int) -> int:
             )
 
         if not fresh:
-            _page_cursor[query_id] = page
+            set_page_state_for_query_id(query_id, page, skipped)
             return 0
 
         with timed(logger, "fetch_more rank_and_insert", fresh=len(fresh)):
@@ -118,6 +113,6 @@ def fetch_more_for_query(query_id: int) -> int:
                 fresh, upload_id=query.upload_id, keyword_mode=query.upload_id is None
             )
             insert_search_items(query.id, processed)
-        _page_cursor[query_id] = page
+        set_page_state_for_query_id(query_id, page, skipped)
         logger.info("Fetch-more appended %s items to query %s", len(processed), query.id)
         return len(processed)

@@ -10,12 +10,18 @@ def _item(url: str) -> SearchItem:
 
 
 @pytest.fixture(autouse=True)
-def clean_cursor():
-    pool._page_cursor.clear()
-    pool._first_fetch_skipped.clear()
-    yield
-    pool._page_cursor.clear()
-    pool._first_fetch_skipped.clear()
+def session_state(monkeypatch):
+    """In-memory stand-in for the sessions table's page state."""
+    state: dict[int, tuple[int, bool]] = {}
+    monkeypatch.setattr(
+        pool, "get_page_state_by_query_id", lambda query_id: state.get(query_id, (1, False))
+    )
+    monkeypatch.setattr(
+        pool,
+        "set_page_state_for_query_id",
+        lambda query_id, cursor, skipped: state.__setitem__(query_id, (cursor, bool(skipped))),
+    )
+    return state
 
 
 def _stub_query(monkeypatch, params="search_text=blouse", upload_id=None):
@@ -111,7 +117,7 @@ def test_fetch_more_keeps_scraped_order_for_the_fresh_slice(monkeypatch):
     assert seen == ["a", "c", "d"]
 
 
-def test_fetch_more_advances_the_page(monkeypatch):
+def test_fetch_more_advances_the_page_until_the_cap(monkeypatch):
     _stub_query(monkeypatch)
     monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: set())
     _stub_rank(monkeypatch)
@@ -124,19 +130,17 @@ def test_fetch_more_advances_the_page(monkeypatch):
         lambda params: seen.append(params) or [_item(f"x{len(seen)}")],
     )
 
-    pool.fetch_more_for_query(7)
-    pool.fetch_more_for_query(7)
-
-    assert seen[0].endswith("&page=2")
-    assert seen[1].endswith("&page=3")
+    assert [pool.fetch_more_for_query(7) for _ in range(4)] == [1, 1, 1, 0]
+    assert [params.rsplit("&page=", 1)[1] for params in seen] == ["2", "3", "4"]
 
 
-def test_fetch_more_stops_at_the_page_cap(monkeypatch):
+def test_fetch_more_stops_at_the_page_cap(monkeypatch, session_state):
     _stub_query(monkeypatch)
     monkeypatch.setattr(
         pool, "scrape_vinted_pool", lambda params: pytest.fail("scraper must not be called past the cap")
     )
-    pool._page_cursor[7] = pool.MAX_PAGE
+    assert pool.MAX_PAGE == 4
+    session_state[7] = (pool.MAX_PAGE, False)
 
     assert pool.fetch_more_for_query(7) == 0
 
@@ -148,7 +152,7 @@ def test_fetch_more_without_query_params_is_a_logged_noop(monkeypatch):
     assert pool.fetch_more_for_query(7) == 0
 
 
-def test_fetch_more_duplicate_page_adds_nothing(monkeypatch):
+def test_fetch_more_duplicate_page_adds_nothing(monkeypatch, session_state):
     _stub_query(monkeypatch)
     monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: {"a"})
     monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: [_item("a")])
@@ -156,7 +160,7 @@ def test_fetch_more_duplicate_page_adds_nothing(monkeypatch):
 
     assert pool.fetch_more_for_query(7) == 0
     # The cursor still moves so the next feedback asks for a different page.
-    assert pool._page_cursor[7] == 2
+    assert session_state[7][0] == 2
 
 
 def test_fetch_more_uses_native_page_for_image_seeded_query(monkeypatch):
@@ -177,9 +181,9 @@ def test_fetch_more_uses_native_page_for_image_seeded_query(monkeypatch):
     assert seen == ["search_by_image_id=06_abc&page=2"]
 
 
-def test_fetch_more_stops_at_native_total_pages(monkeypatch):
+def test_fetch_more_stops_at_native_total_pages(monkeypatch, session_state):
     _stub_query(monkeypatch, params="search_by_image_id=06_abc", upload_id=6)
-    pool._page_cursor[7] = 2
+    session_state[7] = (2, False)
     monkeypatch.setattr(
         pool,
         "fetch_image_search_page",
