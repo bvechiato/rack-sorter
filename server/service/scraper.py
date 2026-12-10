@@ -14,6 +14,7 @@ from curl_cffi import requests
 from fastapi import HTTPException
 
 from dtos import SearchItem
+from service.vinted_gate import throttle
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ def scrape_vinted_pool(query_params: str) -> list[SearchItem]:
     }
 
     try:
+        throttle()
         response = requests.get(url, headers=headers, impersonate="chrome124", timeout=10)
 
         if response.status_code != 200:

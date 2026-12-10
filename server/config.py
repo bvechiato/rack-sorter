@@ -33,7 +33,21 @@ def _env_positive_int(name: str, default: int) -> int:
     return value
 
 
+def _env_nonnegative_float(name: str, default: float) -> float:
+    raw = os.getenv(name, str(default)).strip() or str(default)
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number >= 0, got {raw!r}") from exc
+    if value < 0:
+        raise ValueError(f"{name} must be a number >= 0, got {value}")
+    return value
+
+
 DINO_BATCH_SIZE = _env_positive_int("RS_DINO_BATCH_SIZE", 16)
+# Minimum gap between outbound Vinted API/scrape calls, across all users and endpoints.
+# 0 disables the spacer (tests set this). Image-CDN downloads are not gated.
+VINTED_MIN_INTERVAL_SECONDS = _env_nonnegative_float("RS_VINTED_MIN_INTERVAL_SECONDS", 2.0)
 # Server-side cap for POST /analyze, matching the client's 10 MB guard.
 MAX_UPLOAD_BYTES = _env_positive_int("RS_MAX_UPLOAD_BYTES", 10 * 1024 * 1024)
 CORS_ORIGINS = os.getenv("RS_CORS_ORIGINS", "*")
