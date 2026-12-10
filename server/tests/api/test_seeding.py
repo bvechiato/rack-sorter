@@ -1,10 +1,12 @@
 """Routing-level tests: routes delegate to services and stay thin (no models/network)."""
 
 import asyncio
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from PIL import Image
 
 from api.models import FetchInitialRequest, FetchInitialResponse, KeywordSearchRequest, RerankRequest
 from api.routes import analyze, search
@@ -288,8 +290,14 @@ def test_rerank_uses_the_session_query_and_its_query_row_anchor(monkeypatch):
     assert [(event.item_url, event.feedback_type) for event in seen["feedback"]] == [("u1", "MORE")]
 
 
-async def _read_image():
-    return b"image bytes"
+def _image_bytes():
+    buffer = BytesIO()
+    Image.new("RGB", (2, 2), "blue").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+async def _read_image(size=None):
+    return _image_bytes()
 
 
 def test_analyze_delegates_to_analysis_flow(monkeypatch):
@@ -313,6 +321,6 @@ def test_analyze_delegates_to_analysis_flow(monkeypatch):
 
     assert response.token == TOKEN
     assert response.analysis.archetype == "dress"
-    assert seen["contents"] == b"image bytes"
+    assert seen["contents"] == _image_bytes()
     assert seen["content_type"] == "image/png"
     assert seen["session"] == (hash_token(TOKEN), 7, None)
