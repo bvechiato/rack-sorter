@@ -12,6 +12,7 @@ services:
       RS_WARM_MODELS: ${RS_WARM_MODELS:-1}
       RS_SAVE_UPLOAD_IMAGES: "${RS_SAVE_UPLOAD_IMAGES:-0}"
       RS_MAX_UPLOAD_BYTES: ${RS_MAX_UPLOAD_BYTES:-10485760}
+      RS_VINTED_MIN_INTERVAL_SECONDS: ${RS_VINTED_MIN_INTERVAL_SECONDS:-2}
       # DINOv2 inference; default int8 ONNX Runtime, `torch` override; artifact auto-created on first start
       RS_DINO_BACKEND: ${RS_DINO_BACKEND:-onnx}
       RS_DINO_ONNX_PATH: ${RS_DINO_ONNX_PATH:-/app/data/dinov2-base.int8.onnx}

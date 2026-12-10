@@ -15,6 +15,7 @@ import curl_cffi
 from curl_cffi import requests
 
 from dtos import SearchItem
+from service.vinted_gate import throttle
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ class NativePage:
 def _guest_session() -> requests.Session:
     """Mint anonymous cookies with a homepage GET; the upload and catalog need them."""
     session = requests.Session()
+    throttle()
     response = session.get(f"{VINTED_HOST}/", impersonate=IMPERSONATE, timeout=TIMEOUT)
     if response.status_code != 200:
         raise NativeSearchError(f"Vinted guest session failed ({response.status_code})")
@@ -68,6 +70,7 @@ def upload_query_image(image_bytes: bytes, content_type: str = "image/jpeg") -> 
         data=image_bytes,
     )
     try:
+        throttle()
         response = session.post(
             f"{API_HOST}{UPLOAD_PATH}",
             headers={"Platform": "web", "X-Next-App": "marketplace-web", "Locale": "en-GB"},
@@ -92,6 +95,7 @@ def upload_query_image(image_bytes: bytes, content_type: str = "image/jpeg") -> 
 def fetch_image_search_page(params: str) -> NativePage:
     """Fetch one catalog page of image-search results and parse its RSC payload."""
     session = _guest_session()
+    throttle()
     response = session.get(
         f"{VINTED_HOST}{CATALOG_PATH}?{params}",
         headers={"Accept-Language": "en-GB,en;q=0.9"},

@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-10** @ working tree on 6c6537d, HTTP upload validation on `/analyze`
+Last verified: **2026-12-10** @ working tree on 6c6537d, upload validation and global 2s Vinted spacer
 
 ## System map
 
@@ -138,6 +138,7 @@ flowchart TD
 **Design decisions**
 
 - Native search sends `search_by_image_id` plus filters; `/search_keyword` sends `search_text`. Filters may be ignored by Vinted; there is no local re-filtering. The keyword scraper preserves Vinted's parse order while deduplicating; failed image downloads and dropped DINO batches can still remove items, so first-24 determinism holds for the scraper, not guaranteed final output under failures.
+- Every outbound Vinted API/scrape call — guest session, query-image upload, native catalog page and keyword catalog — shares one process-wide spacer (`RS_VINTED_MIN_INTERVAL_SECONDS`, default 2s). Image-CDN downloads are not spaced; gating ~96 downloads would add minutes to a search. No backoff on Vinted 429/5xx yet (F12).
 - Image mode computes DINO vectors for downloaded candidates whose batch succeeds and ranks that processed pool by cosine against the upload. `/search_keyword` also computes DINO vectors for later feedback but keeps scrape order and a neutral score (1.0) before any feedback, and stores `queries.upload_id = NULL`. Failed downloads and `DINO batch failed` drops are not persisted.
 - The query row is written synchronously and the session token is returned to the client; CLIP vectors are backfilled in the background after the response (F10).
 - Every response is capped to 24 items; the cap applies only at the HTTP boundary, stored processed pool is complete, and reranking always uses all stored items. Only the initial native `/fetch_initial` response orders items by Vinted's `vinted_search_score` **within that one response only** — stable descending, scoreless last, not across pages, never exposed to the client, never used in a rerank. Keyword responses keep scrape order before feedback and rerank order afterwards.
@@ -285,9 +286,9 @@ Every session-scoped route requires the `X-Session-Token` header; missing, unkno
 
 | Boundary | Used by | Failure behaviour |
 | --- | --- | --- |
-| Vinted guest upload + image-search catalog | `native_search.py` | Seed failure → keyword fallback; page failure → skip page. Hosts overridable via `RS_VINTED_HOST` / `RS_VINTED_API_HOST` (hermetic E2E stub). |
-| Vinted keyword HTML | `scraper.py` | Non-200 → 502. |
-| Vinted image CDN | `rank.py`, `background_clip.py` | Failed downloads skip items; model errors drop a batch or are logged in the background. |
+| Vinted guest upload + image-search catalog | `native_search.py` | All calls go through the global 2s spacer (`RS_VINTED_MIN_INTERVAL_SECONDS`). Seed failure → keyword fallback; page failure → skip page. Hosts overridable via `RS_VINTED_HOST` / `RS_VINTED_API_HOST` (hermetic E2E stub). |
+| Vinted keyword HTML | `scraper.py` | Also globally spaced; non-200 → 502. |
+| Vinted image CDN | `rank.py`, `background_clip.py` | Not spaced (F12). Failed downloads skip items; model errors drop a batch or are logged in the background. |
 | DINOv2 / FashionCLIP | `rank.py`, `identifier.py`, `traits.py` | Lazy singletons, warmed at lifespan when `RS_WARM_MODELS=1`. DINOv2 `facebook/dinov2-base`, 768-d `pooler_output`, same greyscale + cosine; **default ONNX Runtime int8** `RS_DINO_BACKEND=onnx` + `RS_DINO_ONNX_PATH=/app/data/dinov2-base.int8.onnx` + `RS_DINO_ONNX_PROVIDERS=CPUExecutionProvider` (`RS_DINO_BACKEND=torch` override, `RS_DINO_ORT_INTRA_OP_THREADS`, `RS_DINO_BATCH_SIZE`, fp32 `scripts/export_dino_onnx.py`, dynamic int8 `scripts/quantize_dino_onnx.py`). |
 | SQLite (`RS_DB_PATH`) | repository, `eval_db.py` | Schema owned by Alembic; single-process assumption for in-process caches. |
 | Upload disk (`RS_SAVE_UPLOAD_IMAGES`) | `eval_db.py`, `repository.py` | Dev only; prod stores vectors, not images. |
@@ -301,6 +302,7 @@ Every session-scoped route requires the `X-Session-Token` header; missing, unkno
 | **F9** | Trait profile | `/trait-profile` fails only when no candidate has CLIP vectors; a missing anchor gives a neutral radar. |
 | **F10** | Search & ranking | CLIP is backfilled after the response; trait/aesthetic/profile requests before completion fall back to on-demand encoding. |
 | **F11** | DINO inference | Default ONNX Runtime int8 backend needs `onnxruntime` + int8 `.onnx` (`/app/data/dinov2-base.int8.onnx`, `RS_DINO_ONNX_PATH`); Docker auto-creates default artifact once on first start into `app-data`, custom paths not auto-created; numeric output is not bit-identical — keep anchor + candidate embeddings on same backend/precision (re-embed once if numerics differ); `RS_DINO_BACKEND=torch` restores original; int8 needs latency + ranking-agreement check. |
+| **F12** | Vinted boundary | API/scrape calls are spaced at least `RS_VINTED_MIN_INTERVAL_SECONDS` (default 2s) process-wide; image-CDN downloads are not spaced; there is no backoff on Vinted 429/5xx yet, and Vinted can still throttle or block the host. |
 
 ## Verification & harness
 
@@ -318,7 +320,7 @@ Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/te
 | Flow | Closest automated coverage |
 | --- | --- |
 | 01 | `test_smoke.py`, `test_upload_validation.py` (413/415/422, no analysis on rejection), `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `test/components/SearchActionBar.test.tsx`, `test/state/commands.test.ts`; E2E `test/e2e/upload.spec.ts`, `test/e2e/upload-lightbox.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/async.spec.ts`, `test/e2e/error.spec.ts`, `test/e2e/mobile.spec.ts`; server `test_smoke.py` (token 401 + cross-session isolation on all session endpoints), server E2E `e2e_tests/test_analyze_journey.py` (token + analysis + upload/clip_tags/session rows, native image id, keyword mode, best-effort upload failure) |
-| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `test/state/commands.test.ts`, `test/App.test.tsx`; E2E `test/e2e/setup.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/smoke.spec.ts`; server `test_smoke.py` (keyword session mints and returns a token), server E2E `e2e_tests/test_search_journeys.py` (native order + full-pool persistence, native→keyword fallback, keyword-only session, `RS_SEED_MODE=keyword`, keyword 502, 401/404/422 guards) |
+| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`, `test_vinted_gate.py` (global spacing, all call sites); client `test/state/commands.test.ts`, `test/App.test.tsx`; E2E `test/e2e/setup.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/smoke.spec.ts`; server `test_smoke.py` (keyword session mints and returns a token), server E2E `e2e_tests/test_search_journeys.py` (native order + full-pool persistence, native→keyword fallback, keyword-only session, `RS_SEED_MODE=keyword`, keyword 502, 401/404/422 guards) |
 | 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `test/state/search.test.ts`, `test/state/commands.test.ts`; E2E `test/e2e/rating-undo.spec.ts`, `test/e2e/trait-sheet.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/error.spec.ts`; server `test_smoke.py` (missing/invalid/revoked token → 401, two tokens cannot reach each other's feedback), server E2E `e2e_tests/test_feedback_journeys.py` (feedback rows, trait lane, page reuse + pages 2–4 cap, undo without fetch, cross-session isolation) |
 | 04 | `test_traits.py`, `test_aesthetic_scoring.py`, `test_rerank.py`; client `test/state/search.test.ts`; E2E `test/e2e/style-strip.spec.ts`, `test/e2e/trait-sheet.spec.ts` |
 | 05 | `test_profile.py`; E2E `test/e2e/trait-sheet.spec.ts`; server E2E `e2e_tests/test_feedback_journeys.py` (trait-profile axes + item projection) |
