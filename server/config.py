@@ -34,6 +34,8 @@ def _env_positive_int(name: str, default: int) -> int:
 
 
 DINO_BATCH_SIZE = _env_positive_int("RS_DINO_BATCH_SIZE", 16)
+# Server-side cap for POST /analyze, matching the client's 10 MB guard.
+MAX_UPLOAD_BYTES = _env_positive_int("RS_MAX_UPLOAD_BYTES", 10 * 1024 * 1024)
 CORS_ORIGINS = os.getenv("RS_CORS_ORIGINS", "*")
 # Load the ML models during lifespan instead of on the first request. Off by default
 # so local dev and tests stay fast; the Docker image opts in.
