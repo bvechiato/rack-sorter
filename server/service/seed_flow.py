@@ -52,7 +52,7 @@ def _fetch_candidates(
 ) -> tuple[list[SearchItem], str]:
     if get_seed_mode() == "native" and not keyword_mode:
         try:
-            image_id = get_search_by_image_id(upload_id)
+            image_id = get_search_by_image_id(upload_id) if upload_id is not None else None
             if image_id:
                 native_params = f"search_by_image_id={image_id}"
                 filters = build_query_params(request, include_keyword=False)

@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-04** @ 58cf03f, server E2E suite and native-seed upload wiring
+Last verified: **2026-12-07** @ 9398344, session tokens, page-cap 4 and server E2E suite
 
 ## System map
 
