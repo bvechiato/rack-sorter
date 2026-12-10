@@ -4,7 +4,7 @@ services:
     # Bound to localhost: use a Cloudflare Tunnel or a reverse proxy for public access.
     # Override with RS_HOST / RS_PORT if port 8000 is already in use locally.
     ports:
-      - "${RS_HOST:-127.0.0.1}:${RS_PORT:-8000}:8000"
+      - "${RS_HOST:-0.0.0.0}:${RS_PORT:-8000}:8000"
     environment:
       RS_DB_PATH: ${RS_DB_PATH:-/app/data/search_eval.db}
       RS_UPLOADS_PATH: ${RS_UPLOADS_PATH:-/app/data/uploads}

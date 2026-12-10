@@ -72,9 +72,7 @@ async def fetch_initial(
     if session.upload_id is None:
         raise HTTPException(status_code=401, detail="session has no upload")
 
-    processed_items, query_params = build_ranked_pool(
-        request, upload_id=session.upload_id
-    )
+    processed_items, query_params = build_ranked_pool(request, upload_id=session.upload_id)
     logger.info("Constructed Query Parameters: %s", query_params)
     query_id = save_query_to_db(
         session.upload_id, request.keyword.replace(" ", "+"), query_params, processed_items

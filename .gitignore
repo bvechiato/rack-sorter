@@ -12,6 +12,9 @@ server/service/static/uploads/*
 server/search_eval.db
 server/search_eval.db-*
 
+# Local debug captures of upstream responses (never committed)
+server/service/response*.html
+
 # Local-only documentation, except the living E2E flow diagrams
 /docs/*
 !/docs/flows/

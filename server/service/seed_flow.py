@@ -33,18 +33,22 @@ def prepare_native_seed(upload_id: int, image_bytes: bytes, content_type: str) -
 
 
 def build_ranked_pool(
-    request, upload_id: int | None = None, keyword_mode: bool = False
+    request, keyword_mode: bool = False, upload_id: int | None = None
 ) -> tuple[list[SearchItem], str]:
-    """Fetch candidates from the selected seed source and rank them locally."""
+    """Fetch candidates from the selected seed source and rank them locally.
+
+    ``upload_id`` comes from the session row (the request body carries no upload
+    field); it selects native image seeding and the visual anchor.
+    """
     with timed(logger, "seed total"):
         with timed(logger, "seed candidates"):
-            items, query_params = _fetch_candidates(request, upload_id, keyword_mode)
+            items, query_params = _fetch_candidates(request, keyword_mode, upload_id)
         ranked = process_and_rank_pool(items, upload_id=upload_id, keyword_mode=keyword_mode)
     return ranked, query_params
 
 
 def _fetch_candidates(
-    request, upload_id: int | None = None, keyword_mode: bool = False
+    request, keyword_mode: bool = False, upload_id: int | None = None
 ) -> tuple[list[SearchItem], str]:
     if get_seed_mode() == "native" and not keyword_mode:
         try:

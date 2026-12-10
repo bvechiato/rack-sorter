@@ -15,6 +15,11 @@ cd server && .venv/bin/python -m ruff check . && .venv/bin/python -m pytest test
 cd client && npm run lint && npm run typecheck && npm run build && npm test
 ```
 
+`pytest tests` includes the hermetic **server E2E suite** (`tests/e2e_tests/`): the real ASGI app
+through `TestClient` with a temp SQLite DB, a local stub Vinted server (`RS_VINTED_HOST` /
+`RS_VINTED_API_HOST` point the real curl_cffi call sites at it) and deterministic fake ML vectors.
+No network, no model downloads.
+
 ### Browser E2E (Playwright, mocked app API)
 
 ```bash

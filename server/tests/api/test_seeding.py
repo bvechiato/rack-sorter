@@ -69,7 +69,7 @@ def test_fetch_initial_delegates_to_seed_flow(monkeypatch):
     seen = {}
     _stub_session(monkeypatch, _session(upload_id=7, query_id=None))
 
-    def fake_build(request, upload_id=None):
+    def fake_build(request, *, keyword_mode=False, upload_id=None):
         seen["request"] = request
         seen["upload_id"] = upload_id
         return [item], "search_by_image_id=06_abc"
@@ -87,6 +87,7 @@ def test_fetch_initial_delegates_to_seed_flow(monkeypatch):
     response = asyncio.run(search.fetch_initial(_background_tasks(tasks), _request(), TOKEN))
 
     assert seen["request"] == _request()
+    assert seen["upload_id"] == 7  # the session's upload, never a request field
     assert seen["save"] == (7, "blue+dress", "search_by_image_id=06_abc", [item])
     assert seen["attach"] == (1, 99)
     assert seen["cursor"] == 99
@@ -115,7 +116,7 @@ def test_fetch_initial_caps_native_response_but_saves_the_full_pool(monkeypatch)
         saved["items"] = items
         return 11
 
-    monkeypatch.setattr(search, "build_ranked_pool", lambda request, upload_id=None: (items, "search_by_image_id=06_abc"))
+    monkeypatch.setattr(search, "build_ranked_pool", lambda request, *, keyword_mode=False, upload_id=None: (items, "search_by_image_id=06_abc"))
     monkeypatch.setattr(search, "save_query_to_db", fake_save)
     monkeypatch.setattr(search, "reset_page_cursor", lambda query_id: None)
     monkeypatch.setattr(search, "attach_query", lambda session_id, query_id: None)
@@ -143,7 +144,7 @@ def test_search_keyword_creates_a_session_without_an_upload(monkeypatch):
     ]
     seen = {}
 
-    def fake_build(request, *, keyword_mode=False):
+    def fake_build(request, *, keyword_mode=False, upload_id=None):
         seen["build"] = (request, keyword_mode)
         return items, "search_text=blue+dress"
 

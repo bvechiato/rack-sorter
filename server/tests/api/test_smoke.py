@@ -112,7 +112,7 @@ def test_search_keyword_returns_exactly_24_items_without_an_upload(monkeypatch):
     ]
     seen = {}
 
-    def fake_build(request, *, keyword_mode=False):
+    def fake_build(request, *, keyword_mode=False, upload_id=None):
         seen["keyword_mode"] = keyword_mode
         return items, "search_text=blue+dress"
 

@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-04** @ 546bd51, session-token contract and page-cap 4
+Last verified: **2026-12-07** @ 9398344, session tokens, page-cap 4 and server E2E suite
 
 ## System map
 
@@ -284,7 +284,7 @@ Every session-scoped route requires the `X-Session-Token` header; missing, unkno
 
 | Boundary | Used by | Failure behaviour |
 | --- | --- | --- |
-| Vinted guest upload + image-search catalog | `native_search.py` | Seed failure → keyword fallback; page failure → skip page. |
+| Vinted guest upload + image-search catalog | `native_search.py` | Seed failure → keyword fallback; page failure → skip page. Hosts overridable via `RS_VINTED_HOST` / `RS_VINTED_API_HOST` (hermetic E2E stub). |
 | Vinted keyword HTML | `scraper.py` | Non-200 → 502. |
 | Vinted image CDN | `rank.py`, `background_clip.py` | Failed downloads skip items; model errors drop a batch or are logged in the background. |
 | DINOv2 / FashionCLIP | `rank.py`, `identifier.py`, `traits.py` | Lazy singletons, warmed at lifespan when `RS_WARM_MODELS=1`. DINOv2 `facebook/dinov2-base`, 768-d `pooler_output`, same greyscale + cosine; **default ONNX Runtime int8** `RS_DINO_BACKEND=onnx` + `RS_DINO_ONNX_PATH=/app/data/dinov2-base.int8.onnx` + `RS_DINO_ONNX_PROVIDERS=CPUExecutionProvider` (`RS_DINO_BACKEND=torch` override, `RS_DINO_ORT_INTRA_OP_THREADS`, `RS_DINO_BATCH_SIZE`, fp32 `scripts/export_dino_onnx.py`, dynamic int8 `scripts/quantize_dino_onnx.py`). |
@@ -312,15 +312,15 @@ cd client && npm test && npm run lint && npm run typecheck && npm run build
 cd client && npx playwright install chromium && npm run test:e2e
 ```
 
-Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/tensorise/forward/normalise/score`) and `background clip_backfill`. There is a real-browser **Playwright** suite (`npm run test:e2e`, `client/test/e2e/`, **mocked app API / network boundary only**, no real server/Vinted/ML/DB; `npx playwright install chromium`) alongside vitest jsdom tests; **no live Vinted calls** in pytest or E2E; `scripts/verify_native_image_search.py` is an opt-in manual check gated by `RS_ALLOW_LIVE_VINTED=1`.
+Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/tensorise/forward/normalise/score`) and `background clip_backfill`. There is a real-browser **Playwright** suite (`npm run test:e2e`, `client/test/e2e/`, **mocked app API / network boundary only**, no real server/Vinted/ML/DB; `npx playwright install chromium`) alongside vitest jsdom tests, and a hermetic **server E2E suite** (`pytest tests` collects `tests/e2e_tests/`: real ASGI app + temp SQLite + stub Vinted + fake ML vectors); **no live Vinted calls** in pytest or E2E; `scripts/verify_native_image_search.py` is an opt-in manual check gated by `RS_ALLOW_LIVE_VINTED=1`.
 
 | Flow | Closest automated coverage |
 | --- | --- |
-| 01 | `test_smoke.py`, `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `test/components/SearchActionBar.test.tsx`, `test/state/commands.test.ts`; E2E `test/e2e/upload.spec.ts`, `test/e2e/upload-lightbox.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/async.spec.ts`, `test/e2e/error.spec.ts`, `test/e2e/mobile.spec.ts`; server `test_smoke.py` (token 401 + cross-session isolation on all session endpoints) |
-| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `test/state/commands.test.ts`, `test/App.test.tsx`; E2E `test/e2e/setup.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/smoke.spec.ts`; server `test_smoke.py` (keyword session mints and returns a token, no upload id accepted) |
-| 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `test/state/search.test.ts`, `test/state/commands.test.ts`; E2E `test/e2e/rating-undo.spec.ts`, `test/e2e/trait-sheet.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/error.spec.ts`; server `test_smoke.py` (missing/invalid/revoked token → 401, two tokens cannot reach each other's feedback) |
+| 01 | `test_smoke.py`, `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `test/components/SearchActionBar.test.tsx`, `test/state/commands.test.ts`; E2E `test/e2e/upload.spec.ts`, `test/e2e/upload-lightbox.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/async.spec.ts`, `test/e2e/error.spec.ts`, `test/e2e/mobile.spec.ts`; server `test_smoke.py` (token 401 + cross-session isolation on all session endpoints), server E2E `e2e_tests/test_analyze_journey.py` (token + analysis + upload/clip_tags/session rows, native image id, keyword mode, best-effort upload failure) |
+| 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`; client `test/state/commands.test.ts`, `test/App.test.tsx`; E2E `test/e2e/setup.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/smoke.spec.ts`; server `test_smoke.py` (keyword session mints and returns a token), server E2E `e2e_tests/test_search_journeys.py` (native order + full-pool persistence, native→keyword fallback, keyword-only session, `RS_SEED_MODE=keyword`, keyword 502, 401/404/422 guards) |
+| 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `test/state/search.test.ts`, `test/state/commands.test.ts`; E2E `test/e2e/rating-undo.spec.ts`, `test/e2e/trait-sheet.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/error.spec.ts`; server `test_smoke.py` (missing/invalid/revoked token → 401, two tokens cannot reach each other's feedback), server E2E `e2e_tests/test_feedback_journeys.py` (feedback rows, trait lane, page reuse + pages 2–4 cap, undo without fetch, cross-session isolation) |
 | 04 | `test_traits.py`, `test_aesthetic_scoring.py`, `test_rerank.py`; client `test/state/search.test.ts`; E2E `test/e2e/style-strip.spec.ts`, `test/e2e/trait-sheet.spec.ts` |
-| 05 | `test_profile.py`; E2E `test/e2e/trait-sheet.spec.ts` |
+| 05 | `test_profile.py`; E2E `test/e2e/trait-sheet.spec.ts`; server E2E `e2e_tests/test_feedback_journeys.py` (trait-profile axes + item projection) |
 | 06 | client `test/state/store.test.ts`, `test/state/store.integration.test.tsx`, `test/state/persistence.test.ts`, `test/state/filters.test.ts`, `test/state/analysis.test.ts`, `test/App.test.tsx`; E2E `test/e2e/persistence.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/keyboard-a11y.spec.ts` |
 
 <details>
