@@ -113,3 +113,9 @@ class SessionDTO:
             last_seen_at=row["last_seen_at"],
             revoked_at=row["revoked_at"],
         )
+
+
+@dataclass
+class FeedbackRerankResult:
+    pool: list[SearchItem]
+    query_id: int

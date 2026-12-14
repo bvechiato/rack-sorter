@@ -5,6 +5,8 @@ import logging
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
+from model.repository.search_items import get_item_by_url
+
 logger = logging.getLogger(__name__)
 
 DINO_DIM = 768
@@ -37,9 +39,7 @@ def build_intent_vector(anchor_embedding, image_feedback):
 
     for feedback in image_feedback:
         try:
-            import service.rerank as _rerank_mod
-
-            item = _rerank_mod.get_item_by_url(feedback.item_url)
+            item = get_item_by_url(feedback.item_url)
             embedding = np.array(item.embedding, dtype=float)
             if embedding.shape != (DINO_DIM,):
                 raise ValueError(f"expected {DINO_DIM}-d DINO vector, got {embedding.shape}")

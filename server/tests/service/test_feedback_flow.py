@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import service.feedback_flow as mod
-from dtos import QueryDTO, SearchItem
+from dtos import QueryDTO, RerankFeedback, SearchItem
 
 
 def _item(url: str) -> SearchItem:
@@ -20,19 +20,6 @@ def _stub_query(monkeypatch, params="search_by_image_id=06_abc"):
     )
 
 
-def _item_response(items) -> list[dict]:
-    """Stand-in for to_ItemResponse that returns Pydantic-valid dicts."""
-    return [
-        {
-            "title": i.title,
-            "url": i.url,
-            "image_url": i.image_url,
-            "similarity_score": getattr(i, "similarity_score", 0.0) or 0.0,
-        }
-        for i in items
-    ]
-
-
 def test_undo_deletes_last_event_and_reranks_without_fetch_more(monkeypatch):
     deleted = MagicMock(return_value=True)
     monkeypatch.setattr(mod, "delete_last_feedback_for_query", deleted)
@@ -40,7 +27,6 @@ def test_undo_deletes_last_event_and_reranks_without_fetch_more(monkeypatch):
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
     reranked = MagicMock(return_value=[_item("a")])
     monkeypatch.setattr(mod, "rerank", reranked)
-    monkeypatch.setattr(mod, "to_ItemResponse", _item_response)
     _stub_query(monkeypatch)
     # If undo ever pulled a page, this would record the call and fail the assertion.
     fetch_more = MagicMock()
@@ -65,20 +51,17 @@ def test_undo_raises_when_no_feedback_to_delete(monkeypatch):
 
 
 def test_apply_feedback_returns_ranked_pool(monkeypatch):
-    from api.models import FeedbackEvent
-
     inserted = MagicMock()
     monkeypatch.setattr(mod, "insert_feedback_for_query", inserted)
     monkeypatch.setattr(mod, "fetch_more_for_query", MagicMock())
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: {_item("a")})
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
     monkeypatch.setattr(mod, "rerank", lambda items, fb, query_id, upload_id=None: items)
-    monkeypatch.setattr(mod, "to_ItemResponse", _item_response)
     _stub_query(monkeypatch)
 
     result = mod.apply_feedback_and_rerank(
         7,
-        [FeedbackEvent(item_url="a", feedback_type="MORE", concept="sleeves")],
+        [RerankFeedback(item_url="a", feedback_type="MORE", concept="sleeves")],
         fetch_more=False,
     )
 
@@ -89,21 +72,18 @@ def test_apply_feedback_returns_ranked_pool(monkeypatch):
 
 
 def test_first_native_feedback_reuses_the_pool_and_caps_the_response(monkeypatch):
-    from api.models import FeedbackEvent
-
     _stub_query(monkeypatch)
     monkeypatch.setattr(mod, "insert_feedback_for_query", MagicMock())
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: [_item(f"u{n}") for n in range(30)])
     monkeypatch.setattr(mod, "rerank", lambda items, fb, query_id, upload_id=None: items)
-    monkeypatch.setattr(mod, "to_ItemResponse", _item_response)
     monkeypatch.setattr(mod, "should_skip_first_fetch", MagicMock(return_value=True))
     fetch_more = MagicMock()
     monkeypatch.setattr(mod, "fetch_more_for_query", fetch_more)
 
     result = mod.apply_feedback_and_rerank(
         7,
-        [FeedbackEvent(item_url="u0", feedback_type="MORE")],
+        [RerankFeedback(item_url="u0", feedback_type="MORE")],
         fetch_more=True,
         upload_id=6,
     )
@@ -113,21 +93,18 @@ def test_first_native_feedback_reuses_the_pool_and_caps_the_response(monkeypatch
 
 
 def test_later_feedback_fetches_a_page_and_schedules_clip_backfill(monkeypatch):
-    from api.models import FeedbackEvent
-
     _stub_query(monkeypatch)
     monkeypatch.setattr(mod, "insert_feedback_for_query", MagicMock())
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: [_item("a")])
     monkeypatch.setattr(mod, "rerank", lambda items, fb, query_id, upload_id=None: items)
-    monkeypatch.setattr(mod, "to_ItemResponse", _item_response)
     monkeypatch.setattr(mod, "should_skip_first_fetch", MagicMock(return_value=False))
     monkeypatch.setattr(mod, "fetch_more_for_query", MagicMock(return_value=3))
     schedule = MagicMock()
 
     mod.apply_feedback_and_rerank(
         7,
-        [FeedbackEvent(item_url="a", feedback_type="MORE")],
+        [RerankFeedback(item_url="a", feedback_type="MORE")],
         fetch_more=True,
         schedule_clip_backfill=schedule,
     )
@@ -136,8 +113,6 @@ def test_later_feedback_fetches_a_page_and_schedules_clip_backfill(monkeypatch):
 
 
 def test_keyword_feedback_caps_the_response_but_reranks_the_full_pool(monkeypatch):
-    from api.models import FeedbackEvent
-
     _stub_query(monkeypatch, params="search_text=blue+dress")
     monkeypatch.setattr(mod, "insert_feedback_for_query", MagicMock())
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
@@ -150,11 +125,10 @@ def test_keyword_feedback_caps_the_response_but_reranks_the_full_pool(monkeypatc
         return pool
 
     monkeypatch.setattr(mod, "rerank", fake_rerank)
-    monkeypatch.setattr(mod, "to_ItemResponse", _item_response)
 
     result = mod.apply_feedback_and_rerank(
         7,
-        [FeedbackEvent(item_url="u0", feedback_type="MORE")],
+        [RerankFeedback(item_url="u0", feedback_type="MORE")],
         fetch_more=False,
     )
 
@@ -164,8 +138,6 @@ def test_keyword_feedback_caps_the_response_but_reranks_the_full_pool(monkeypatc
 
 def test_feedback_and_undo_are_keyed_by_query_not_upload(monkeypatch):
     """Even with an upload id present, every feedback operation uses the query id."""
-    from api.models import FeedbackEvent
-
     _stub_query(monkeypatch, params="search_text=blue+dress")
     insert = MagicMock()
     delete = MagicMock(return_value=True)
@@ -184,9 +156,8 @@ def test_feedback_and_undo_are_keyed_by_query_not_upload(monkeypatch):
         return items
 
     monkeypatch.setattr(mod, "rerank", capture_rerank)
-    monkeypatch.setattr(mod, "to_ItemResponse", _item_response)
 
-    event = FeedbackEvent(item_url="a", feedback_type="MORE", concept="sleeves")
+    event = RerankFeedback(item_url="a", feedback_type="MORE", concept="sleeves")
     applied = mod.apply_feedback_and_rerank(77, [event], fetch_more=False, upload_id=6)
     undone = mod.undo_feedback_and_rerank(77, upload_id=6)
 

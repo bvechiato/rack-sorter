@@ -3,7 +3,6 @@
 import logging
 
 from dtos import RerankFeedback, SearchItem
-from model.repository.search_items import get_item_by_url  # noqa: F401
 from service import traits
 from service.aesthetic_scoring import apply_aesthetic_modifiers
 from service.anchors import trait_anchor, visual_anchor
