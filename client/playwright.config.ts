@@ -21,7 +21,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 2 : undefined,
-  reporter: process.env.CI ? 'github' : 'list',
+  reporter: process.env.RS_EMIT_UI_FLOWS
+    ? [[process.env.CI ? 'github' : 'list'], ['./test/e2e/uiFlowReporter.ts']]
+    : (process.env.CI ? 'github' : 'list'),
 
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

@@ -83,6 +83,7 @@ export interface MockOverrides {
 
 export class MockAppApi {
   readonly requests: CapturedRequest[] = [];
+  onCapture?: (req: CapturedRequest) => void;
 
   constructor(readonly page: Page) {}
 
@@ -132,6 +133,7 @@ export class MockAppApi {
       endpoint, method, url, path: parsed.pathname, query, headers, body, rawBody,
     };
     this.requests.push(captured);
+    this.onCapture?.(captured);
     return captured;
   }
 }
