@@ -9,13 +9,13 @@ import TraitSheet from './components/product/TraitSheet';
 import LoadingIndicator from './components/LoadingIndicator';
 import { useActions } from './state/actions';
 import {
-  selectFetchingMore,
   selectLoading,
+  selectRatingsUntilNewResults,
+  selectRefreshingWithNewResults,
   selectUndoing,
   selectUndoPreview,
 } from './state/search';
 import { useStore } from './state/store';
-import { FETCH_EVERY } from './state/types';
 import './styles/index.css';
 import './styles/generic.css';
 
@@ -26,7 +26,8 @@ function App() {
   const { analysis, filters, search, ui } = state;
 
   const loading = selectLoading(search);
-  const fetchingMore = selectFetchingMore(search);
+  const refreshingWithNewResults = selectRefreshingWithNewResults(search);
+  const ratingsUntilNewResults = selectRatingsUntilNewResults(search);
   const undoing = selectUndoing(search);
   const undoPreview = selectUndoPreview(search);
   const screen = ui.screen;
@@ -142,7 +143,7 @@ function App() {
               {screen === 'loading' ? (
                 <span>Searching Vinted…</span>
               ) : loading ? (
-                <span><span className="loading-spinner loading-spinner--sm" aria-hidden="true" /> {fetchingMore ? 'Fetching more and reranking…' : 'Reranking…'}</span>
+                <span><span className="loading-spinner loading-spinner--sm" aria-hidden="true" /> {refreshingWithNewResults ? 'Refreshing with new results…' : 'Reranking…'}</span>
               ) : search.undoStage === 'preview' ? (
                 <span>↩ Undo last rating: {undoPreview} <button className="undo-bar-action" onClick={actions.requestUndo}>Undo</button></span>
               ) : (search.undoStage === 'confirming' || search.undoStage === 'undoing') ? (
@@ -151,7 +152,9 @@ function App() {
                   <button className="undo-bar-action undo-bar-action--confirm" onClick={handleConfirmUndo} disabled={undoing}>{undoing ? 'Undoing…' : 'Confirm'}</button>
                 </span>
               ) : (
-                <span>{search.products.length ? `${Math.max(0, FETCH_EVERY - search.feedbacksSinceFetch)} ratings until new results` : 'Tap a listing to rate it'}{' '}
+                <span>{search.products.length && ratingsUntilNewResults !== null
+                  ? `${ratingsUntilNewResults} ${ratingsUntilNewResults === 1 ? 'rating' : 'ratings'} until new results`
+                  : 'Tap a listing to rate it'}{' '}
                   <button className="undo-bar-action" disabled={!search.feedbacksSinceFetch} onClick={actions.requestUndo}>↩ Undo</button>
                 </span>
               )}

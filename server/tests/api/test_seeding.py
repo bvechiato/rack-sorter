@@ -278,14 +278,14 @@ def test_rerank_uses_the_session_query_and_its_query_row_anchor(monkeypatch):
     )
     seen = {}
 
-    def fake_apply(query_id, feedback, fetch_more, *, upload_id=None, schedule_clip_backfill=None):
+    def fake_apply(query_id, feedback, *, upload_id=None):
         seen.update(query_id=query_id, feedback=feedback, upload_id=upload_id)
         return FetchInitialResponse(pool=[], query_id=query_id)
 
     monkeypatch.setattr(search, "apply_feedback_and_rerank", fake_apply)
     request = RerankRequest(item_url="u1", feedback_type="MORE")
 
-    asyncio.run(search.rerank_pool(request, _background_tasks([]), TOKEN))
+    search.rerank_pool(request, TOKEN)
 
     assert seen["query_id"] == 7
     assert seen["upload_id"] is None

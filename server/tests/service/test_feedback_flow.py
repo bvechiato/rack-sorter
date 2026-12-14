@@ -1,11 +1,11 @@
-"""Tests for feedback_flow orchestration, including the cadence-neutral undo path."""
+"""Tests for feedback_flow orchestration: rerank, undo, and decoupled fetch_more."""
 
 from unittest.mock import MagicMock
 
 import pytest
 
 import service.feedback_flow as mod
-from dtos import QueryDTO, RerankFeedback, SearchItem
+from dtos import FetchMoreResult, QueryDTO, RerankFeedback, SearchItem
 
 
 def _item(url: str) -> SearchItem:
@@ -28,7 +28,6 @@ def test_undo_deletes_last_event_and_reranks_without_fetch_more(monkeypatch):
     reranked = MagicMock(return_value=[_item("a")])
     monkeypatch.setattr(mod, "rerank", reranked)
     _stub_query(monkeypatch)
-    # If undo ever pulled a page, this would record the call and fail the assertion.
     fetch_more = MagicMock()
     monkeypatch.setattr(mod, "fetch_more_for_query", fetch_more)
 
@@ -50,10 +49,11 @@ def test_undo_raises_when_no_feedback_to_delete(monkeypatch):
         mod.undo_feedback_and_rerank(7)
 
 
-def test_apply_feedback_returns_ranked_pool(monkeypatch):
+def test_apply_feedback_returns_ranked_pool_without_fetching(monkeypatch):
     inserted = MagicMock()
+    fetch_more = MagicMock()
     monkeypatch.setattr(mod, "insert_feedback_for_query", inserted)
-    monkeypatch.setattr(mod, "fetch_more_for_query", MagicMock())
+    monkeypatch.setattr(mod, "fetch_more_for_query", fetch_more)
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: {_item("a")})
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
     monkeypatch.setattr(mod, "rerank", lambda items, fb, query_id, upload_id=None: items)
@@ -62,54 +62,50 @@ def test_apply_feedback_returns_ranked_pool(monkeypatch):
     result = mod.apply_feedback_and_rerank(
         7,
         [RerankFeedback(item_url="a", feedback_type="MORE", concept="sleeves")],
-        fetch_more=False,
     )
 
     inserted.assert_called_once()
     assert inserted.call_args.args[0] == 7
+    fetch_more.assert_not_called()
     assert result.query_id == 7
     assert len(result.pool) == 1
 
 
-def test_first_native_feedback_reuses_the_pool_and_caps_the_response(monkeypatch):
-    _stub_query(monkeypatch)
-    monkeypatch.setattr(mod, "insert_feedback_for_query", MagicMock())
-    monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
-    monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: [_item(f"u{n}") for n in range(30)])
-    monkeypatch.setattr(mod, "rerank", lambda items, fb, query_id, upload_id=None: items)
+def test_first_native_fetch_more_reuses_the_pool(monkeypatch):
     monkeypatch.setattr(mod, "should_skip_first_fetch", MagicMock(return_value=True))
     fetch_more = MagicMock()
     monkeypatch.setattr(mod, "fetch_more_for_query", fetch_more)
 
-    result = mod.apply_feedback_and_rerank(
-        7,
-        [RerankFeedback(item_url="u0", feedback_type="MORE")],
-        fetch_more=True,
-        upload_id=6,
-    )
+    result = mod.fetch_more_pool(7)
 
     fetch_more.assert_not_called()
-    assert len(result.pool) == 24
+    assert result == FetchMoreResult(added=0, exhausted=False)
 
 
-def test_later_feedback_fetches_a_page_and_schedules_clip_backfill(monkeypatch):
-    _stub_query(monkeypatch)
-    monkeypatch.setattr(mod, "insert_feedback_for_query", MagicMock())
-    monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
-    monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: [_item("a")])
-    monkeypatch.setattr(mod, "rerank", lambda items, fb, query_id, upload_id=None: items)
+def test_fetch_more_pool_fetches_a_page_and_schedules_clip_backfill(monkeypatch):
     monkeypatch.setattr(mod, "should_skip_first_fetch", MagicMock(return_value=False))
-    monkeypatch.setattr(mod, "fetch_more_for_query", MagicMock(return_value=3))
+    monkeypatch.setattr(
+        mod,
+        "fetch_more_for_query",
+        MagicMock(return_value=FetchMoreResult(added=3, exhausted=False)),
+    )
     schedule = MagicMock()
 
-    mod.apply_feedback_and_rerank(
-        7,
-        [RerankFeedback(item_url="a", feedback_type="MORE")],
-        fetch_more=True,
-        schedule_clip_backfill=schedule,
-    )
+    result = mod.fetch_more_pool(7, schedule_clip_backfill=schedule)
 
+    assert result == FetchMoreResult(added=3, exhausted=False)
     schedule.assert_called_once_with()
+
+
+def test_fetch_more_pool_is_fail_soft_on_upstream_errors(monkeypatch):
+    monkeypatch.setattr(mod, "should_skip_first_fetch", MagicMock(return_value=False))
+    monkeypatch.setattr(mod, "fetch_more_for_query", MagicMock(side_effect=RuntimeError("vinted 503")))
+    schedule = MagicMock()
+
+    result = mod.fetch_more_pool(7, schedule_clip_backfill=schedule)
+
+    assert result == FetchMoreResult(added=0, exhausted=False)
+    schedule.assert_not_called()
 
 
 def test_keyword_feedback_caps_the_response_but_reranks_the_full_pool(monkeypatch):
@@ -129,7 +125,6 @@ def test_keyword_feedback_caps_the_response_but_reranks_the_full_pool(monkeypatc
     result = mod.apply_feedback_and_rerank(
         7,
         [RerankFeedback(item_url="u0", feedback_type="MORE")],
-        fetch_more=False,
     )
 
     assert seen["reranked"] == 30
@@ -141,7 +136,7 @@ def test_feedback_and_undo_are_keyed_by_query_not_upload(monkeypatch):
     _stub_query(monkeypatch, params="search_text=blue+dress")
     insert = MagicMock()
     delete = MagicMock(return_value=True)
-    fetch_more = MagicMock(return_value=1)
+    fetch_more = MagicMock(return_value=FetchMoreResult(added=1, exhausted=False))
     seen = {}
 
     monkeypatch.setattr(mod, "insert_feedback_for_query", insert)
@@ -158,7 +153,7 @@ def test_feedback_and_undo_are_keyed_by_query_not_upload(monkeypatch):
     monkeypatch.setattr(mod, "rerank", capture_rerank)
 
     event = RerankFeedback(item_url="a", feedback_type="MORE", concept="sleeves")
-    applied = mod.apply_feedback_and_rerank(77, [event], fetch_more=False, upload_id=6)
+    applied = mod.apply_feedback_and_rerank(77, [event], upload_id=6)
     undone = mod.undo_feedback_and_rerank(77, upload_id=6)
 
     assert insert.call_args.args[0] == 77
@@ -166,5 +161,4 @@ def test_feedback_and_undo_are_keyed_by_query_not_upload(monkeypatch):
     assert seen["rerank"] == (77, 6)
     assert applied.query_id == 77
     assert undone.query_id == 77
-    # Undo itself never fetches a page.
     fetch_more.assert_not_called()

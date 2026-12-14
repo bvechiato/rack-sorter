@@ -4,8 +4,9 @@ import {
   searchReducer,
   selectBusy,
   selectUndoing,
-  selectFetchingMore,
   selectLoading,
+  selectRatingsUntilNewResults,
+  selectRefreshingWithNewResults,
   selectSearching,
   selectUndoPreview,
 } from '../../src/state/search';
@@ -52,17 +53,23 @@ describe('search status union', () => {
     const scraping = searchReducer(initialSearchState, { type: 'SCRAPE_START' });
     expect(selectLoading(scraping)).toBe(true);
     expect(selectSearching(scraping)).toBe(true);
-    expect(selectFetchingMore(scraping)).toBe(false);
+    expect(selectRefreshingWithNewResults(scraping)).toBe(false);
     expect(selectUndoing(scraping)).toBe(false);
 
-    const reranking = searchReducer(initialSearchState, {
-      type: 'RERANK_START',
-      fetchMore: true,
+    const rerankingPlain = searchReducer(initialSearchState, { type: 'RERANK_START' });
+    expect(selectLoading(rerankingPlain)).toBe(true);
+    expect(selectSearching(rerankingPlain)).toBe(false);
+    expect(selectRefreshingWithNewResults(rerankingPlain)).toBe(false);
+
+    const withFresh = searchReducer(session(), {
+      type: 'FETCH_MORE_SUCCESS',
+      sessionToken: QUERY_ID,
+      added: 5,
+      exhausted: false,
     });
-    expect(selectLoading(reranking)).toBe(true);
-    expect(selectSearching(reranking)).toBe(false);
-    expect(selectFetchingMore(reranking)).toBe(true);
-    expect(selectUndoing(reranking)).toBe(false);
+    const rerankingFresh = searchReducer(withFresh, { type: 'RERANK_START' });
+    expect(selectRefreshingWithNewResults(rerankingFresh)).toBe(true);
+    expect(selectUndoing(rerankingFresh)).toBe(false);
 
     const undoing = searchReducer(session(), {
       type: 'UNDO_START',
@@ -70,7 +77,7 @@ describe('search status union', () => {
     });
     expect(selectLoading(undoing)).toBe(false);
     expect(selectUndoing(undoing)).toBe(true);
-    expect(selectFetchingMore(undoing)).toBe(false);
+    expect(selectRefreshingWithNewResults(undoing)).toBe(false);
   });
 
   it('returns to idle when a request fails', () => {
@@ -88,15 +95,14 @@ describe('search pool transitions', () => {
   it('resets steering, cadence, undo and profile on a new search', () => {
     const steered = run(
       session(),
-      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: pool('u1'), eventsCount: 1, fetchMore: false },
+      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: pool('u1') },
       {
         type: 'TRAIT_PICKS_SUCCESS',
         pool: pool('u1'),
-        eventsCount: 1,
-        fetchMore: false,
         itemUrl: 'u1',
         picks: { fit: 'MORE' },
       },
+      { type: 'FETCH_MORE_SUCCESS', sessionToken: QUERY_ID, added: 4, exhausted: true },
       { type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID },
       { type: 'UNDO_REQUEST' },
       { type: 'PROFILE_LOAD_SUCCESS', profile: profile(), sessionToken: QUERY_ID },
@@ -115,6 +121,9 @@ describe('search pool transitions', () => {
     expect(reset.aestheticsSessionToken).toBe('rs_session_2');
     expect(reset.traitPicks).toEqual({});
     expect(reset.feedbacksSinceFetch).toBe(0);
+    expect(reset.fetchingMore).toBe(false);
+    expect(reset.hasFreshPool).toBe(false);
+    expect(reset.poolExhausted).toBe(false);
     expect(reset.lastFeedback).toBeNull();
     expect(reset.undoStage).toBe('hidden');
     expect(reset.traitProfile).toBeNull();
@@ -126,8 +135,6 @@ describe('search pool transitions', () => {
     const aesthetic: SearchAction = {
       type: 'AESTHETIC_SUCCESS',
       pool: [],
-      eventsCount: 1,
-      fetchMore: false,
       phrase: 'formal',
       active: false,
     };
@@ -171,8 +178,6 @@ describe('search pool transitions', () => {
     let state = searchReducer(initialSearchState, {
       type: 'AESTHETIC_SUCCESS',
       pool: [],
-      eventsCount: 1,
-      fetchMore: false,
       phrase: ' Formal ',
       active: false,
     });
@@ -181,41 +186,74 @@ describe('search pool transitions', () => {
     state = searchReducer(state, {
       type: 'AESTHETIC_SUCCESS',
       pool: [],
-      eventsCount: 1,
-      fetchMore: false,
       phrase: 'formal',
       active: true,
     });
     expect(state.aesthetics).toEqual([]);
   });
 
-  it('accumulates the cadence counter and zeroes it on a page fetch', () => {
-    let state = initialSearchState;
-    for (let i = 0; i < 2; i += 1) {
-      state = searchReducer(state, {
-        type: 'VISUAL_FEEDBACK_SUCCESS',
-        pool: [],
-        eventsCount: 1,
-        fetchMore: false,
-      });
-    }
-    expect(state.feedbacksSinceFetch).toBe(2);
+  it('cycles the submission cadence every 2 ratings and preserves parallel fetch_more completion', () => {
+    let state = session();
+    expect(selectRatingsUntilNewResults(state)).toBe(3);
 
-    state = searchReducer(state, {
-      type: 'VISUAL_FEEDBACK_SUCCESS',
-      pool: [],
-      eventsCount: 1,
-      fetchMore: true,
-    });
+    state = searchReducer(state, { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [] });
+    expect(state.feedbacksSinceFetch).toBe(1);
+    expect(selectRatingsUntilNewResults(state)).toBe(2);
+
+    // 2nd rating starts rerank + parallel fetch_more; fetch_more finishes before rerank.
+    state = run(
+      state,
+      { type: 'RERANK_START' },
+      { type: 'FETCH_MORE_START', sessionToken: QUERY_ID },
+      { type: 'FETCH_MORE_SUCCESS', sessionToken: QUERY_ID, added: 5, exhausted: false },
+      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [] },
+    );
     expect(state.feedbacksSinceFetch).toBe(0);
+    expect(state.hasFreshPool).toBe(true);
+    expect(selectRatingsUntilNewResults(state)).toBe(1);
+
+    // 3rd rating sees hasNewResults=true while reranking, then clears hasFreshPool.
+    const reranking3 = searchReducer(state, { type: 'RERANK_START' });
+    expect(selectRefreshingWithNewResults(reranking3)).toBe(true);
+    const after3 = searchReducer(reranking3, { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [] });
+    expect(after3.hasFreshPool).toBe(false);
+    expect(selectRatingsUntilNewResults(after3)).toBe(2);
+  });
+
+  it('keeps the countdown at 1 while background fetch_more is in flight or has final-page items', () => {
+    // Rerank #2 finishes BEFORE background fetch_more settles: countdown stays 1 (no 3→2→3→1 flicker).
+    let state = run(
+      session(),
+      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [] },
+      { type: 'RERANK_START' },
+      { type: 'FETCH_MORE_START', sessionToken: QUERY_ID },
+      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [] },
+    );
+    expect(state.fetchingMore).toBe(true);
+    expect(selectRatingsUntilNewResults(state)).toBe(1);
+
+    // Final page returns added > 0 and exhausted = true: still 1 until surfaced, then null.
+    state = searchReducer(state, {
+      type: 'FETCH_MORE_SUCCESS',
+      sessionToken: QUERY_ID,
+      added: 5,
+      exhausted: true,
+    });
+    expect(selectRatingsUntilNewResults(state)).toBe(1);
+
+    state = run(
+      state,
+      { type: 'RERANK_START' },
+      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [] },
+    );
+    expect(state.hasFreshPool).toBe(false);
+    expect(selectRatingsUntilNewResults(state)).toBeNull();
   });
 
   it('records a single trait pick and replaces the set applied by the Tune sheet', () => {
     let state = searchReducer(initialSearchState, {
       type: 'TRAIT_FEEDBACK_SUCCESS',
       pool: pool('u1'),
-      eventsCount: 1,
-      fetchMore: false,
       itemUrl: 'u1',
       concept: 'fit',
       feedbackType: 'MORE',
@@ -225,8 +263,6 @@ describe('search pool transitions', () => {
     state = searchReducer(state, {
       type: 'TRAIT_PICKS_SUCCESS',
       pool: pool('u1'),
-      eventsCount: 1,
-      fetchMore: false,
       itemUrl: 'u1',
       picks: { sleeves: 'LESS' },
     });
@@ -238,10 +274,9 @@ describe('undo flow', () => {
   it('moves hidden → preview → confirming → undoing → hidden and gives back a slot', () => {
     let state = run(
       session(),
-      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [], eventsCount: 1, fetchMore: false },
-      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [], eventsCount: 1, fetchMore: false },
+      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: [] },
     );
-    expect(state.feedbacksSinceFetch).toBe(2);
+    expect(state.feedbacksSinceFetch).toBe(1);
 
     state = searchReducer(state, {
       type: 'LAST_FEEDBACK_RECEIVED', event: event(), sessionToken: QUERY_ID,
@@ -264,7 +299,7 @@ describe('undo flow', () => {
       type: 'UNDO_SUCCESS', pool: [], sessionToken: QUERY_ID,
     });
     expect(state.undoStage).toBe('hidden');
-    expect(state.feedbacksSinceFetch).toBe(1);
+    expect(state.feedbacksSinceFetch).toBe(0);
     expect(selectUndoing(state)).toBe(false);
   });
 
@@ -335,7 +370,7 @@ describe('undo flow', () => {
   it('previews a visual tap with just the product name', () => {
     const state = run(
       session(),
-      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: pool('u2'), eventsCount: 1, fetchMore: false },
+      { type: 'VISUAL_FEEDBACK_SUCCESS', pool: pool('u2') },
       { type: 'LAST_FEEDBACK_RECEIVED', event: event({ item_url: 'u2' }), sessionToken: QUERY_ID },
     );
     expect(selectUndoPreview(state)).toBe('MORE like `Blue linen shirt`');
@@ -379,6 +414,14 @@ describe('stamped responses', () => {
     expect(searchReducer(profiling, {
       type: 'PROFILE_LOAD_ERROR', message: 'no vectors', sessionToken: 'rs_session_99',
     })).toBe(profiling);
+
+    const active = session();
+    expect(searchReducer(active, { type: 'FETCH_MORE_START', sessionToken: 'rs_session_99' })).toBe(active);
+    expect(searchReducer(active, {
+      type: 'FETCH_MORE_SUCCESS', sessionToken: 'rs_session_99', added: 5, exhausted: true,
+    })).toBe(active);
+    const inFlight = searchReducer(active, { type: 'FETCH_MORE_START', sessionToken: QUERY_ID });
+    expect(searchReducer(inFlight, { type: 'FETCH_MORE_FAILED', sessionToken: 'rs_session_99' })).toBe(inFlight);
   });
 });
 
@@ -412,7 +455,8 @@ describe('selectBusy', () => {
     const idle = session();
     expect(selectBusy(idle)).toBe(false);
     expect(selectBusy(searchReducer(idle, { type: 'SCRAPE_START' }))).toBe(true);
-    expect(selectBusy(searchReducer(idle, { type: 'RERANK_START', fetchMore: false }))).toBe(true);
+    expect(selectBusy(searchReducer(idle, { type: 'RERANK_START' }))).toBe(true);
+    expect(selectBusy(searchReducer(idle, { type: 'FETCH_MORE_START', sessionToken: QUERY_ID }))).toBe(false);
     expect(selectBusy(searchReducer(idle, {
       type: 'UNDO_START', sessionToken: QUERY_ID,
     }))).toBe(true);

@@ -20,6 +20,7 @@ _ = (
     _ref.search_keyword,  # also SearchQueryDTO.search_keyword
     _ref.rerank_pool,
     _ref.rerank_batch,
+    _ref.fetch_more,
     _ref.trait_profile,
     _ref.undo_feedback,
     _ref.last_feedback,

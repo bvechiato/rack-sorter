@@ -1,5 +1,5 @@
 import type { Trait } from '../static/constants';
-import { FETCH_EVERY } from './types';
+import { PREFETCH_EVERY } from './types';
 import type {
   Direction,
   Item,
@@ -22,6 +22,12 @@ export interface SearchState {
   /** Upload-phase token, kept for correlation; null for keyword searches. */
   uploadToken: string | null;
   feedbacksSinceFetch: number;
+  /** True while a detached background /fetch_more request is in flight. */
+  fetchingMore: boolean;
+  /** True once background /fetch_more added unseen items awaiting the next rerank. */
+  hasFreshPool: boolean;
+  /** True once /fetch_more reported no more catalogue pages are available. */
+  poolExhausted: boolean;
   lastFeedback: LastFeedback | null;
   undoStage: UndoStage;
   traitProfile: TraitProfile | null;
@@ -38,6 +44,9 @@ export const initialSearchState: SearchState = {
   sessionToken: null,
   uploadToken: null,
   feedbacksSinceFetch: 0,
+  fetchingMore: false,
+  hasFreshPool: false,
+  poolExhausted: false,
   lastFeedback: null,
   undoStage: 'hidden',
   traitProfile: null,
@@ -48,13 +57,11 @@ export const initialSearchState: SearchState = {
 export type SearchAction =
   | { type: 'SCRAPE_START' }
   | { type: 'SCRAPE_SUCCESS'; pool: Item[]; sessionToken: string; uploadToken?: string | null }
-  | { type: 'RERANK_START'; fetchMore: boolean }
-  | { type: 'VISUAL_FEEDBACK_SUCCESS'; pool: Item[]; eventsCount: number; fetchMore: boolean }
+  | { type: 'RERANK_START' }
+  | { type: 'VISUAL_FEEDBACK_SUCCESS'; pool: Item[] }
   | {
       type: 'TRAIT_FEEDBACK_SUCCESS';
       pool: Item[];
-      eventsCount: number;
-      fetchMore: boolean;
       itemUrl: string;
       concept: Trait;
       feedbackType: Direction;
@@ -62,19 +69,18 @@ export type SearchAction =
   | {
       type: 'TRAIT_PICKS_SUCCESS';
       pool: Item[];
-      eventsCount: number;
-      fetchMore: boolean;
       itemUrl: string;
       picks: TraitPicks;
     }
   | {
       type: 'AESTHETIC_SUCCESS';
       pool: Item[];
-      eventsCount: number;
-      fetchMore: boolean;
       phrase: string;
       active: boolean;
     }
+  | { type: 'FETCH_MORE_START'; sessionToken: string }
+  | { type: 'FETCH_MORE_SUCCESS'; sessionToken: string; added: number; exhausted: boolean }
+  | { type: 'FETCH_MORE_FAILED'; sessionToken: string }
   | { type: 'REQUEST_FAILED' }
   | { type: 'LAST_FEEDBACK_RECEIVED'; event: LastFeedback | null; sessionToken: string }
   | { type: 'UNDO_REQUEST' }
@@ -91,23 +97,18 @@ function isUndoable(event: LastFeedback | null): boolean {
   return Boolean(event && !event.aesthetic);
 }
 
-/** Shared by the commands that decide whether a tap pulls another catalogue page. */
-export const shouldFetchMore = (feedbacksSinceFetch: number, eventsCount: number): boolean =>
-  feedbacksSinceFetch + eventsCount >= FETCH_EVERY;
+/** True when this rating submission should fire a background /fetch_more call. */
+export const shouldPrefetchMore = (state: SearchState): boolean =>
+  !state.poolExhausted && !state.fetchingMore && state.feedbacksSinceFetch + 1 >= PREFETCH_EVERY;
 
-const nextCadence = (count: number, eventsCount: number, fetchMore: boolean): number =>
-  fetchMore ? 0 : count + eventsCount;
-
-function applyRerank(
-  state: SearchState,
-  pool: Item[],
-  eventsCount: number,
-  fetchMore: boolean,
-): SearchState {
+function applyRerank(state: SearchState, pool: Item[]): SearchState {
+  const consumedFreshPool = state.status.kind === 'reranking' && state.status.hasNewResults;
+  const nextCount = state.feedbacksSinceFetch + 1;
   return {
     ...state,
     products: pool || [],
-    feedbacksSinceFetch: nextCadence(state.feedbacksSinceFetch, eventsCount, fetchMore),
+    feedbacksSinceFetch: nextCount >= PREFETCH_EVERY ? 0 : nextCount,
+    hasFreshPool: consumedFreshPool ? false : state.hasFreshPool,
     status: { kind: 'idle' },
   };
 }
@@ -128,6 +129,9 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
         sessionToken: action.sessionToken,
         uploadToken: action.uploadToken ?? null,
         feedbacksSinceFetch: 0,
+        fetchingMore: false,
+        hasFreshPool: false,
+        poolExhausted: false,
         lastFeedback: null,
         undoStage: 'hidden',
         traitProfile: null,
@@ -135,14 +139,14 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
       };
 
     case 'RERANK_START':
-      return { ...state, status: { kind: 'reranking', fetchMore: action.fetchMore } };
+      return { ...state, status: { kind: 'reranking', hasNewResults: state.hasFreshPool } };
 
     case 'VISUAL_FEEDBACK_SUCCESS':
-      return applyRerank(state, action.pool, action.eventsCount, action.fetchMore);
+      return applyRerank(state, action.pool);
 
     case 'TRAIT_FEEDBACK_SUCCESS':
       return {
-        ...applyRerank(state, action.pool, action.eventsCount, action.fetchMore),
+        ...applyRerank(state, action.pool),
         traitPicks: {
           ...state.traitPicks,
           [action.itemUrl]: { ...state.traitPicks[action.itemUrl], [action.concept]: action.feedbackType },
@@ -151,19 +155,36 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
 
     case 'TRAIT_PICKS_SUCCESS':
       return {
-        ...applyRerank(state, action.pool, action.eventsCount, action.fetchMore),
+        ...applyRerank(state, action.pool),
         traitPicks: { ...state.traitPicks, [action.itemUrl]: action.picks },
       };
 
     case 'AESTHETIC_SUCCESS': {
       const phrase = action.phrase.trim();
       return {
-        ...applyRerank(state, action.pool, action.eventsCount, action.fetchMore),
+        ...applyRerank(state, action.pool),
         aesthetics: action.active
           ? state.aesthetics.filter(value => value.toLowerCase() !== phrase.toLowerCase())
           : [...state.aesthetics, phrase],
       };
     }
+
+    case 'FETCH_MORE_START':
+      if (state.sessionToken !== action.sessionToken) return state;
+      return { ...state, fetchingMore: true };
+
+    case 'FETCH_MORE_SUCCESS':
+      if (state.sessionToken !== action.sessionToken) return state;
+      return {
+        ...state,
+        fetchingMore: false,
+        hasFreshPool: state.hasFreshPool || action.added > 0,
+        poolExhausted: state.poolExhausted || action.exhausted,
+      };
+
+    case 'FETCH_MORE_FAILED':
+      if (state.sessionToken !== action.sessionToken) return state;
+      return { ...state, fetchingMore: false };
 
     case 'REQUEST_FAILED':
       return { ...state, status: { kind: 'idle' } };
@@ -242,8 +263,15 @@ export const selectLoading = (state: SearchState): boolean =>
 export const selectSearching = (state: SearchState): boolean =>
   state.status.kind === 'scraping';
 
-export const selectFetchingMore = (state: SearchState): boolean =>
-  state.status.kind === 'reranking' && state.status.fetchMore;
+export const selectRefreshingWithNewResults = (state: SearchState): boolean =>
+  state.status.kind === 'reranking' && state.status.hasNewResults;
+
+/** Ratings remaining until the next rerank surfaces a fresh page, or null once exhausted. */
+export const selectRatingsUntilNewResults = (state: SearchState): number | null => {
+  if (state.hasFreshPool || state.fetchingMore) return 1;
+  if (state.poolExhausted) return null;
+  return PREFETCH_EVERY + 1 - state.feedbacksSinceFetch;
+};
 
 export const selectUndoing = (state: SearchState): boolean =>
   state.undoStage === 'undoing';

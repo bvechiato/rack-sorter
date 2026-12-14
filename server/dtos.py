@@ -119,3 +119,9 @@ class SessionDTO:
 class FeedbackRerankResult:
     pool: list[SearchItem]
     query_id: int
+
+
+@dataclass
+class FetchMoreResult:
+    added: int
+    exhausted: bool

@@ -1,6 +1,6 @@
 import pytest
 
-from dtos import QueryDTO, SearchItem
+from dtos import FetchMoreResult, QueryDTO, SearchItem
 from service import pool
 from service.native_search import NativePage
 
@@ -81,9 +81,9 @@ def test_fetch_more_merges_only_unseen_items(monkeypatch):
 
     monkeypatch.setattr(pool, "insert_search_items", fake_insert)
 
-    count = pool.fetch_more_for_query(7)
+    result = pool.fetch_more_for_query(7)
 
-    assert count == 2
+    assert result == FetchMoreResult(added=2, exhausted=False)
     assert written["query_id"] == 7
     assert written["urls"] == {"c", "d"}
 
@@ -107,7 +107,7 @@ def test_fetch_more_keeps_scraped_order_for_the_fresh_slice(monkeypatch):
     monkeypatch.setattr(pool, "process_and_rank_pool", capture_rank)
     monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
 
-    assert pool.fetch_more_for_query(7) == 3
+    assert pool.fetch_more_for_query(7) == FetchMoreResult(added=3, exhausted=False)
     assert seen == ["a", "c", "d"]
 
 
@@ -124,7 +124,12 @@ def test_fetch_more_advances_the_page_until_the_cap(monkeypatch):
         lambda params: seen.append(params) or [_item(f"x{len(seen)}")],
     )
 
-    assert [pool.fetch_more_for_query(7) for _ in range(4)] == [1, 1, 1, 0]
+    assert [pool.fetch_more_for_query(7) for _ in range(4)] == [
+        FetchMoreResult(added=1, exhausted=False),
+        FetchMoreResult(added=1, exhausted=False),
+        FetchMoreResult(added=1, exhausted=True),
+        FetchMoreResult(added=0, exhausted=True),
+    ]
     assert [params.rsplit("&page=", 1)[1] for params in seen] == ["2", "3", "4"]
 
 
@@ -136,14 +141,14 @@ def test_fetch_more_stops_at_the_page_cap(monkeypatch, session_state):
     assert pool.MAX_PAGE == 4
     session_state[7] = (pool.MAX_PAGE, False)
 
-    assert pool.fetch_more_for_query(7) == 0
+    assert pool.fetch_more_for_query(7) == FetchMoreResult(added=0, exhausted=True)
 
 
 def test_fetch_more_without_query_params_is_a_logged_noop(monkeypatch):
     _stub_query(monkeypatch, params=None)
     monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: pytest.fail("nothing to scrape without params"))
 
-    assert pool.fetch_more_for_query(7) == 0
+    assert pool.fetch_more_for_query(7) == FetchMoreResult(added=0, exhausted=True)
 
 
 def test_fetch_more_duplicate_page_adds_nothing(monkeypatch, session_state):
@@ -152,7 +157,7 @@ def test_fetch_more_duplicate_page_adds_nothing(monkeypatch, session_state):
     monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: [_item("a")])
     monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: pytest.fail("no new rows to insert"))
 
-    assert pool.fetch_more_for_query(7) == 0
+    assert pool.fetch_more_for_query(7) == FetchMoreResult(added=0, exhausted=False)
     # The cursor still moves so the next feedback asks for a different page.
     assert session_state[7][0] == 2
 
@@ -171,7 +176,7 @@ def test_fetch_more_uses_native_page_for_image_seeded_query(monkeypatch):
     monkeypatch.setattr(pool, "fetch_image_search_page", fake_native)
     monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: pytest.fail("keyword scraper must not run"))
 
-    assert pool.fetch_more_for_query(7) == 1
+    assert pool.fetch_more_for_query(7) == FetchMoreResult(added=1, exhausted=False)
     assert seen == ["search_by_image_id=06_abc&page=2"]
 
 
@@ -185,7 +190,16 @@ def test_fetch_more_stops_at_native_total_pages(monkeypatch, session_state):
     )
     monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: pytest.fail("no page past total_pages"))
 
-    assert pool.fetch_more_for_query(7) == 0
+    assert pool.fetch_more_for_query(7) == FetchMoreResult(added=0, exhausted=True)
+
+
+def test_fetch_more_skips_when_already_in_flight(monkeypatch):
+    lock = pool._lock_for(99)
+    lock.acquire()
+    try:
+        assert pool.fetch_more_for_query(99) == FetchMoreResult(added=0, exhausted=False)
+    finally:
+        lock.release()
 
 
 def test_fetch_more_passes_query_upload_and_keyword_mode_to_ranking(monkeypatch):

@@ -3,6 +3,7 @@ import {
   analyzeFile,
   fetchInitial,
   fetchLastFeedback,
+  fetchMore,
   fetchTraitProfile,
   rerankBatch,
   searchKeyword,
@@ -20,6 +21,7 @@ type SessionResponse = components['schemas']['SessionResponse'];
 vi.mock('../../src/api', () => ({
   analyzeFile: vi.fn(),
   fetchInitial: vi.fn(),
+  fetchMore: vi.fn(),
   searchKeyword: vi.fn(),
   fetchTraitProfile: vi.fn(),
   fetchLastFeedback: vi.fn(),
@@ -77,6 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(fetchLastFeedback).mockResolvedValue(null);
   vi.mocked(fetchInitial).mockResolvedValue({ pool: [], token: QUERY_ID });
+  vi.mocked(fetchMore).mockResolvedValue({ added: 5, exhausted: false });
   vi.mocked(searchKeyword).mockResolvedValue({ pool: [], token: QUERY_ID });
   vi.mocked(rerankBatch).mockResolvedValue({ pool: [], token: QUERY_ID });
 });
@@ -212,7 +215,9 @@ describe('search command', () => {
     expect(late.state.search.uploadToken).toBeNull();
 
     await commands.rerank('u1', 'MORE')(late.ctx());
-    expect(rerankBatch).toHaveBeenCalledWith(expect.objectContaining({ fetch_more: false }), QUERY_ID);
+    expect(rerankBatch).toHaveBeenCalledWith({
+      feedback: [{ item_url: 'u1', feedback_type: 'MORE', concept: null }],
+    }, QUERY_ID);
     expect(late.state.search.uploadToken).toBeNull();
 
     await commands.search()(late.ctx());
@@ -269,16 +274,85 @@ describe('feedback commands', () => {
     expect(h.emitted).toEqual([]);
   });
 
-  it('asks for a page on the third feedback event', async () => {
+  it('fires background fetch_more on every 2nd submission and stops when exhausted', async () => {
     const h = harness(withSession());
-    for (let i = 0; i < 3; i += 1) {
-      await commands.rerank(`u${i}`, 'MORE')(h.ctx());
-    }
 
-    expect(rerankBatch).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(rerankBatch).mock.calls[2][0]).toMatchObject({ fetch_more: true });
-    expect(vi.mocked(rerankBatch).mock.calls[2][1]).toBe(QUERY_ID);
+    await commands.rerank('u0', 'MORE')(h.ctx());
+    expect(fetchMore).not.toHaveBeenCalled();
+    expect(h.state.search.feedbacksSinceFetch).toBe(1);
+
+    await commands.rerank('u1', 'MORE')(h.ctx());
+    await Promise.resolve();
+    expect(fetchMore).toHaveBeenCalledTimes(1);
+    expect(fetchMore).toHaveBeenCalledWith(QUERY_ID);
     expect(h.state.search.feedbacksSinceFetch).toBe(0);
+    expect(h.state.search.hasFreshPool).toBe(true);
+
+    // 3rd rating consumes the fresh pool; 4th triggers another background fetch that exhausts.
+    vi.mocked(fetchMore).mockResolvedValueOnce({ added: 3, exhausted: true });
+    await commands.rerank('u2', 'MORE')(h.ctx());
+    expect(h.state.search.hasFreshPool).toBe(false);
+    await commands.rerank('u3', 'MORE')(h.ctx());
+    await Promise.resolve();
+    expect(fetchMore).toHaveBeenCalledTimes(2);
+    expect(h.state.search.poolExhausted).toBe(true);
+
+    // Once exhausted, further ratings never call fetch_more again.
+    await commands.rerank('u4', 'MORE')(h.ctx());
+    await commands.rerank('u5', 'MORE')(h.ctx());
+    expect(fetchMore).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts a multi-trait Tune sheet Done as one rating submission', async () => {
+    vi.mocked(fetchTraitProfile).mockResolvedValue({ count: 0, mean: {}, std: {}, anchor: {} });
+    const h = harness(withSession());
+
+    await commands.applyTraitPicks('u1', { fit: 'MORE', sleeves: 'LESS' })(h.ctx());
+    expect(fetchMore).not.toHaveBeenCalled();
+    expect(h.state.search.feedbacksSinceFetch).toBe(1);
+
+    await commands.applyTraitPicks('u2', { length: 'MORE' })(h.ctx());
+    expect(fetchMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('swallows background fetch_more failures without breaking the rating', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(fetchMore).mockRejectedValueOnce(new Error('Vinted 503'));
+    const h = harness(withSession());
+
+    await commands.rerank('u0', 'MORE')(h.ctx());
+    await expect(commands.rerank('u1', 'MORE')(h.ctx())).resolves.toBeUndefined();
+    await Promise.resolve();
+
+    expect(h.state.search.status).toEqual({ kind: 'idle' });
+    expect(h.state.search.fetchingMore).toBe(false);
+    expect(h.state.search.hasFreshPool).toBe(false);
+    warn.mockRestore();
+  });
+
+  it('skips firing a duplicate fetch_more while one is already in flight', async () => {
+    let resolveFetch!: (value: { added: number; exhausted: boolean }) => void;
+    vi.mocked(fetchMore).mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveFetch = resolve;
+      }),
+    );
+    const h = harness(withSession());
+
+    await commands.rerank('u0', 'MORE')(h.ctx());
+    await commands.rerank('u1', 'MORE')(h.ctx()); // triggers in-flight fetch_more
+    expect(fetchMore).toHaveBeenCalledTimes(1);
+    expect(h.state.search.fetchingMore).toBe(true);
+
+    // Submissions 3 and 4 arrive while the first fetch_more is still pending.
+    await commands.rerank('u2', 'MORE')(h.ctx());
+    await commands.rerank('u3', 'MORE')(h.ctx());
+    expect(fetchMore).toHaveBeenCalledTimes(1);
+
+    resolveFetch({ added: 5, exhausted: false });
+    await Promise.resolve();
+    expect(h.state.search.fetchingMore).toBe(false);
+    expect(h.state.search.hasFreshPool).toBe(true);
   });
 
   it('derives the aesthetic switch from current state, so tapping an active chip removes it', async () => {
@@ -306,7 +380,9 @@ describe('feedback commands', () => {
 
     expect(h.state.analysis.uploadToken).toBe('rs_upload_1');
     expect(h.state.search.uploadToken).toBe('rs_upload_2');
-    expect(rerankBatch).toHaveBeenCalledWith(expect.objectContaining({ fetch_more: false }), QUERY_ID);
+    expect(rerankBatch).toHaveBeenCalledWith({
+      feedback: [{ item_url: 'u1', feedback_type: 'MORE', concept: null }],
+    }, QUERY_ID);
     expect(fetchLastFeedback).toHaveBeenCalledWith(QUERY_ID);
   });
 
@@ -317,7 +393,6 @@ describe('feedback commands', () => {
 
     expect(rerankBatch).toHaveBeenCalledWith({
       feedback: [{ item_url: 'u1', feedback_type: 'MORE', concept: null }],
-      fetch_more: false,
     }, QUERY_ID);
     expect(fetchLastFeedback).toHaveBeenCalledWith(QUERY_ID);
     expect(h.emitted).toContainEqual({
@@ -352,14 +427,14 @@ describe('undo command', () => {
   it('never fetches a page and gives back the cadence slot', async () => {
     const h = harness(withSession());
     await commands.rerank('u1', 'MORE')(h.ctx());
-    await commands.rerank('u2', 'MORE')(h.ctx());
-    expect(h.state.search.feedbacksSinceFetch).toBe(2);
+    expect(h.state.search.feedbacksSinceFetch).toBe(1);
 
     vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [], token: QUERY_ID });
     await commands.confirmUndo()(h.ctx());
 
     expect(undoFeedback).toHaveBeenCalledWith(QUERY_ID);
-    expect(h.state.search.feedbacksSinceFetch).toBe(1);
+    expect(fetchMore).not.toHaveBeenCalled();
+    expect(h.state.search.feedbacksSinceFetch).toBe(0);
     expect(h.state.search.undoStage).toBe('hidden');
     expect(h.emitted).toContainEqual({ type: 'UNDO_START', sessionToken: QUERY_ID });
     expect(h.emitted).toContainEqual({

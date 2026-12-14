@@ -1,12 +1,12 @@
-"""Orchestration for a feedback request: persist, fetch more, rerank once.
+"""Orchestration for feedback, undo, and background pool expansion.
 
-Kept out of the HTTP layer so routers stay thin and the flow is reusable/testable.
+Kept out of the HTTP layer so routers stay thin and the flows are reusable/testable.
 """
 
 import logging
 from collections.abc import Callable, Sequence
 
-from dtos import FeedbackRerankResult, RerankFeedback
+from dtos import FeedbackRerankResult, FetchMoreResult, RerankFeedback
 from model.repository.feedback import (
     delete_last_feedback_for_query,
     get_feedback_for_query,
@@ -37,11 +37,9 @@ def get_last_feedback(query_id: int) -> RerankFeedback | None:
 def apply_feedback_and_rerank(
     query_id: int,
     events: Sequence[RerankFeedback],
-    fetch_more: bool,
     upload_id: int | None = None,
-    schedule_clip_backfill: Callable[[], None] | None = None,
 ) -> FeedbackRerankResult:
-    """Persist feedback, fetch one page, then rerank once."""
+    """Persist feedback and rerank the existing pool without fetching."""
     if not events:
         raise ValueError("feedback must contain at least one event")
 
@@ -49,27 +47,35 @@ def apply_feedback_and_rerank(
         insert_feedback_for_query(query_id, event.item_url, event.feedback_type, event.concept, event.aesthetic)
     logger.info("Inserted %d feedback event(s) for query %d", len(events), query_id)
 
-    if fetch_more and not should_skip_first_fetch(query_id):
-        try:
-            with timed(logger, "feedback fetch_more", query_id=query_id):
-                added = fetch_more_for_query(query_id)
-            if added and schedule_clip_backfill is not None:
-                schedule_clip_backfill()
-        except Exception as e:
-            logger.warning("Fetch-more failed for query %d: %s; ranking the existing pool", query_id, e)
-
     previous_results = get_results_by_query_id(query_id)
     feedback_history = get_feedback_for_query(query_id)
     processed_items = rerank(previous_results, feedback_history, query_id, upload_id=upload_id)
     return FeedbackRerankResult(pool=_display_for_query(processed_items, query_id), query_id=query_id)
 
 
+def fetch_more_pool(
+    query_id: int,
+    schedule_clip_backfill: Callable[[], None] | None = None,
+) -> FetchMoreResult:
+    """Pull one extra catalogue page into the stored pool, fail-soft on upstream errors."""
+    try:
+        if should_skip_first_fetch(query_id):
+            return FetchMoreResult(added=0, exhausted=False)
+        with timed(logger, "fetch_more", query_id=query_id):
+            result = fetch_more_for_query(query_id)
+        if result.added and schedule_clip_backfill is not None:
+            schedule_clip_backfill()
+        return result
+    except Exception as e:
+        logger.warning("Fetch-more failed for query %d: %s", query_id, e)
+        return FetchMoreResult(added=0, exhausted=False)
+
+
 def undo_feedback_and_rerank(query_id: int, upload_id: int | None = None) -> FeedbackRerankResult:
     """Delete the last feedback event for a query, then re-rank with remaining history.
 
     Undo never fetches more catalogue pages: it only removes the most recent steering
-    event and re-ranks the existing pool, so add-then-undo stays cadence-neutral
-    (no fetch-more slot consumed).
+    event and re-ranks the existing pool, so add-then-undo stays cadence-neutral.
     """
     deleted = delete_last_feedback_for_query(query_id)
     if not deleted:

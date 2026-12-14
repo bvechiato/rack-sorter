@@ -2,13 +2,14 @@ import {
   analyzeFile,
   fetchInitial,
   fetchLastFeedback as apiFetchLastFeedback,
+  fetchMore,
   searchKeyword,
   fetchTraitProfile,
   rerankBatch,
   undoFeedback,
 } from '../api';
 import type { Trait } from '../static/constants';
-import { shouldFetchMore } from './search';
+import { shouldPrefetchMore } from './search';
 import type { AppAction, AppState } from './store';
 import { GLOBAL_FEEDBACK_ITEM_URL } from './types';
 import type { Direction, TraitPicks } from './types';
@@ -106,25 +107,46 @@ export function search(): Command {
   };
 }
 
+/** Fire a detached background page load; never blocks rerank or surfaces errors to the user. */
+function prefetchMoreInBackground(
+  state: AppState,
+  dispatch: (action: AppAction) => void,
+  sessionToken: string,
+): void {
+  if (!shouldPrefetchMore(state.search)) return;
+  dispatch({ type: 'FETCH_MORE_START', sessionToken });
+  void fetchMore(sessionToken)
+    .then(result => {
+      dispatch({
+        type: 'FETCH_MORE_SUCCESS',
+        sessionToken,
+        added: result.added,
+        exhausted: result.exhausted,
+      });
+    })
+    .catch(err => {
+      console.warn('[WARN] Background fetch_more failed:', err instanceof Error ? err.message : String(err));
+      dispatch({ type: 'FETCH_MORE_FAILED', sessionToken });
+    });
+}
+
 /** MORE/LESS on a card, optionally naming a physical trait. */
 export function rerank(itemUrl: string, feedbackType: Direction, concept?: Trait): Command {
   return async ({ state, dispatch }) => {
     const ref = requireSession(state);
 
-    const eventsCount = 1;
-    const willFetch = shouldFetchMore(state.search.feedbacksSinceFetch, eventsCount);
-    dispatch({ type: 'RERANK_START', fetchMore: willFetch });
+    dispatch({ type: 'RERANK_START' });
+    prefetchMoreInBackground(state, dispatch, ref.sessionToken);
 
     try {
       const rankedData = await rerankBatch({
         feedback: [{ item_url: itemUrl, feedback_type: feedbackType, concept: concept ?? null }],
-        fetch_more: willFetch,
       }, ref.sessionToken);
-      const common = { pool: rankedData.pool || [], eventsCount, fetchMore: willFetch };
+      const pool = rankedData.pool || [];
       if (concept) {
-        dispatch({ type: 'TRAIT_FEEDBACK_SUCCESS', ...common, itemUrl, concept, feedbackType });
+        dispatch({ type: 'TRAIT_FEEDBACK_SUCCESS', pool, itemUrl, concept, feedbackType });
       } else {
-        dispatch({ type: 'VISUAL_FEEDBACK_SUCCESS', ...common });
+        dispatch({ type: 'VISUAL_FEEDBACK_SUCCESS', pool });
       }
       await fetchLastFeedback(ref)({ dispatch });
     } catch (err) {
@@ -144,16 +166,14 @@ export function applyTraitPicks(itemUrl: string, picks: TraitPicks): Command {
     );
     if (!feedback.length) return;
 
-    const eventsCount = feedback.length;
-    const willFetch = shouldFetchMore(state.search.feedbacksSinceFetch, eventsCount);
-    dispatch({ type: 'RERANK_START', fetchMore: willFetch });
+    dispatch({ type: 'RERANK_START' });
+    prefetchMoreInBackground(state, dispatch, ref.sessionToken);
+
     try {
-      const rankedData = await rerankBatch({ feedback, fetch_more: willFetch }, ref.sessionToken);
+      const rankedData = await rerankBatch({ feedback }, ref.sessionToken);
       dispatch({
         type: 'TRAIT_PICKS_SUCCESS',
         pool: rankedData.pool || [],
-        eventsCount,
-        fetchMore: willFetch,
         itemUrl,
         picks,
       });
@@ -180,9 +200,9 @@ export function toggleAesthetic(phrase: string): Command {
     const active = state.search.aesthetics.some(
       value => value.toLowerCase() === normalized.toLowerCase(),
     );
-    const eventsCount = 1;
-    const willFetch = shouldFetchMore(state.search.feedbacksSinceFetch, eventsCount);
-    dispatch({ type: 'RERANK_START', fetchMore: willFetch });
+
+    dispatch({ type: 'RERANK_START' });
+    prefetchMoreInBackground(state, dispatch, ref.sessionToken);
 
     try {
       const rankedData = await rerankBatch({
@@ -193,13 +213,10 @@ export function toggleAesthetic(phrase: string): Command {
             aesthetic: normalized,
           },
         ],
-        fetch_more: willFetch,
       }, ref.sessionToken);
       dispatch({
         type: 'AESTHETIC_SUCCESS',
         pool: rankedData.pool || [],
-        eventsCount,
-        fetchMore: willFetch,
         phrase: normalized,
         active,
       });

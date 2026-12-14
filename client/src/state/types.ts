@@ -22,13 +22,13 @@ export interface LastFeedback {
 export type SearchStatus =
   | { kind: 'idle' }
   | { kind: 'scraping' }
-  | { kind: 'reranking'; fetchMore: boolean };
+  | { kind: 'reranking'; hasNewResults: boolean };
 
 /** Explicit undo flow: no bar → preview → confirm → in-flight. */
 export type UndoStage = 'hidden' | 'preview' | 'confirming' | 'undoing';
 
-/** A catalogue page is pulled after this many feedback events. */
-export const FETCH_EVERY = 3;
+/** Background /fetch_more fires every N rating submissions (2, 4, 6…). */
+export const PREFETCH_EVERY = 2;
 
 /** Aesthetic events are global, so they carry a required but ignored item field. */
 export const GLOBAL_FEEDBACK_ITEM_URL = 'global';

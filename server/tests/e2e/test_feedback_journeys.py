@@ -24,10 +24,14 @@ def _native_session(client, png_bytes):
     return token, urls
 
 
-def _rerank(client, token, item_url, feedback_type="MORE", fetch_more=False, **extra):
-    body = {"item_url": item_url, "feedback_type": feedback_type, "fetch_more": fetch_more}
+def _rerank(client, token, item_url, feedback_type="MORE", **extra):
+    body = {"item_url": item_url, "feedback_type": feedback_type}
     body.update(extra)
     return client.post("/rerank", json=body, headers={"X-Session-Token": token})
+
+
+def _fetch_more(client, token):
+    return client.post("/fetch_more", headers={"X-Session-Token": token})
 
 
 def test_rerank_persists_feedback_and_returns_the_reranked_pool(client, db, vinted, fake_ml, png_bytes):
@@ -55,22 +59,38 @@ def test_trait_feedback_runs_the_trait_lane(client, db, vinted, fake_ml, png_byt
 def test_first_fetch_more_reuses_the_pool_then_pages_two_to_four(client, db, vinted, fake_ml, png_bytes):
     token, urls = _native_session(client, png_bytes)
 
-    # First native rerank with fetch_more consumes the free reuse (no page fetch).
-    first = _rerank(client, token, urls[0], fetch_more=True)
+    # First native /fetch_more consumes the free reuse (no page fetch).
+    first = _fetch_more(client, token)
     assert first.status_code == 200
+    assert first.json() == {"added": 0, "exhausted": False}
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 5
     assert db("SELECT first_fetch_skipped FROM sessions")[0][0] == 1
 
-    # Later reranks walk pages 2 and 3 (5 fresh items each).
-    assert _rerank(client, token, urls[0], fetch_more=True).status_code == 200
+    # Later /fetch_more calls walk pages 2 and 3 (5 fresh items each).
+    page2 = _fetch_more(client, token)
+    assert page2.status_code == 200
+    assert page2.json() == {"added": 5, "exhausted": False}
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 10
-    assert _rerank(client, token, urls[0], fetch_more=True).status_code == 200
+
+    # A subsequent rerank picks up the newly fetched items without fetching again.
+    reranked = _rerank(client, token, urls[0])
+    assert reranked.status_code == 200
+    assert len(reranked.json()["pool"]) == 10
+
+    page3 = _fetch_more(client, token)
+    assert page3.status_code == 200
+    assert page3.json() == {"added": 5, "exhausted": False}
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 15
 
-    # Page 4 is the cap: one more page, then exhausted.
-    assert _rerank(client, token, urls[0], fetch_more=True).status_code == 200
+    # Page 4 is the cap: one more page (exhausted=True), then exhausted no-op.
+    page4 = _fetch_more(client, token)
+    assert page4.status_code == 200
+    assert page4.json() == {"added": 5, "exhausted": True}
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 20
-    assert _rerank(client, token, urls[0], fetch_more=True).status_code == 200
+
+    past_cap = _fetch_more(client, token)
+    assert past_cap.status_code == 200
+    assert past_cap.json() == {"added": 0, "exhausted": True}
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 20
 
     pages = [q.get("page") for q in vinted.catalog_queries if q.get("page")]

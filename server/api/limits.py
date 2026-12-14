@@ -1,8 +1,8 @@
 """In-process request counters for the expensive endpoints (#74).
 
 The app runs as one process by design, so a dictionary is enough. Each request is
-checked against its IP, its session token (when present) and a global bucket. A
-fetch-more rerank shares the search bucket because it does the same heavy work.
+checked against its IP, its session token (when present) and a global bucket.
+`POST /fetch_more` shares the search bucket because it does the same heavy work.
 Buckets use a sliding window, so a burst across a fixed boundary cannot slip
 through. Counts reset on restart; no external store is needed.
 """
@@ -87,20 +87,12 @@ async def limit_search(request: Request) -> None:
     _check(request, "search", heavy=True)
 
 
-async def _rerank_limit(request: Request) -> None:
-    """Read the shared flag from the cached body; a whole-body model here would clash
-    with the endpoint's own body parameter and produce a 422."""
-    try:
-        payload = await request.json()
-    except (ValueError, RuntimeError):
-        payload = {}
-    fetch_more = bool(payload.get("fetch_more", True))
-    _check(request, "search" if fetch_more else "rerank", heavy=fetch_more)
+async def limit_rerank(request: Request) -> None:
+    """Reranking only scores the stored pool; page fetches live on POST /fetch_more."""
+    _check(request, "rerank")
 
 
-# Both feedback endpoints have the same `fetch_more` field.
-limit_rerank = _rerank_limit
-limit_rerank_batch = _rerank_limit
+limit_rerank_batch = limit_rerank
 
 
 async def limit_light(request: Request) -> None:

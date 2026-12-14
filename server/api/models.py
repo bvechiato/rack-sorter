@@ -68,8 +68,6 @@ class RerankRequest(BaseModel):
     item_url: str
     feedback_type: Literal["MORE", "LESS"]
     concept: Trait | None = None
-    # Pull one extra catalogue page before ranking; disable for offline/debug replays.
-    fetch_more: bool = True
 
 
 class FeedbackEvent(BaseModel):
@@ -87,16 +85,20 @@ class FeedbackEvent(BaseModel):
 
 
 class BatchRerankRequest(BaseModel):
-    # Applied as one unit: one extra page is fetched and one rerank is returned, so the
-    # client refreshes exactly once no matter how many traits were queued.
+    # Applied as one unit: one rerank is returned so the client refreshes exactly once
+    # no matter how many traits were queued.
     feedback: list[FeedbackEvent]
-    fetch_more: bool = True
+
+
+class FetchMoreResponse(BaseModel):
+    """Result of pulling one extra catalogue page into a session's stored pool."""
+
+    added: int
+    exhausted: bool
 
 
 class UndoFeedbackRequest(BaseModel):
-    # Undo never pulls an extra catalogue page; it only removes the last steering event
-    # and re-ranks the existing pool, keeping add-then-undo cadence-neutral.
-    fetch_more: bool = False
+    """Empty body kept for wire compatibility with POST /undo_feedback."""
 
 
 class TraitProfileResponse(BaseModel):

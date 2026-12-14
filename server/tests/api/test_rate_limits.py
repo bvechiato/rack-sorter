@@ -99,25 +99,16 @@ def test_global_heavy_bucket_is_shared_between_search_and_fetch_rerank(monkeypat
         limits._check(_request("9.9.9.9"), "rerank", heavy=True)
 
 
-def test_fetch_more_rerank_shares_the_search_bucket(monkeypatch):
+def test_rerank_uses_light_bucket_and_fetch_more_uses_search_bucket(monkeypatch):
     seen = []
-    monkeypatch.setattr(limits, "_check", lambda request, kind, *, heavy: seen.append((kind, heavy)))
-
-    class JsonRequest:
-        def __init__(self, fetch_more):
-            self.client = SimpleNamespace(host="1.2.3.4")
-            self.headers = {}
-            self.fetch_more = fetch_more
-
-        async def json(self):
-            return {"fetch_more": self.fetch_more}
+    monkeypatch.setattr(limits, "_check", lambda request, kind, *, heavy=False: seen.append((kind, heavy)))
 
     import asyncio
 
-    asyncio.run(limits.limit_rerank(JsonRequest(True)))
-    asyncio.run(limits.limit_rerank(JsonRequest(False)))
+    asyncio.run(limits.limit_rerank(_request("1.2.3.4")))
+    asyncio.run(limits.limit_search(_request("1.2.3.4")))
 
-    assert seen == [("search", True), ("rerank", False)]
+    assert seen == [("rerank", False), ("search", True)]
 
 
 def test_rejected_call_does_not_spend_other_buckets(monkeypatch):

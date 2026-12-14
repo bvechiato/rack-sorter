@@ -44,7 +44,7 @@ test.describe('Step 7: async & timing (no fixed sleeps; no races)', () => {
     await expect(page.locator('.results-topbar', { hasText: 'No results' })).toBeVisible();
   });
 
-  test('reranking/fetching-more busy; cards disabled; settles', async ({ page, mockApi }) => {
+  test('reranking busy; cards disabled; settles', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     const g = gate();
     await mockApi.override('rerankBatch', async route => {
@@ -53,9 +53,9 @@ test.describe('Step 7: async & timing (no fixed sleeps; no races)', () => {
     });
     await openFirstCard(page);
     await page.getByRole('button', { name: 'More like this' }).click();
-    await expect(page.getByText(/Reranking|Fetching more/)).toBeVisible();
+    await expect(page.getByText(/Reranking|Refreshing with new results/)).toBeVisible();
     g.release();
-    await expect(page.getByText(/Reranking|Fetching more/)).toHaveCount(0);
+    await expect(page.getByText(/Reranking|Refreshing with new results/)).toHaveCount(0);
     expect(mockApi.requestsTo('rerankBatch').length).toBeGreaterThanOrEqual(1);
   });
 

@@ -7,6 +7,7 @@ from api.mapper import to_ItemResponse
 from api.models import (
     BatchRerankRequest,
     FetchInitialRequest,
+    FetchMoreResponse,
     KeywordSearchRequest,
     RerankRequest,
     SessionResponse,
@@ -18,7 +19,12 @@ from dtos import RerankFeedback, SessionDTO
 from service.background_clip import backfill_clip_for_query
 from service.display import display_items
 from service.eval_db import save_query_to_db
-from service.feedback_flow import apply_feedback_and_rerank, get_last_feedback, undo_feedback_and_rerank
+from service.feedback_flow import (
+    apply_feedback_and_rerank,
+    fetch_more_pool,
+    get_last_feedback,
+    undo_feedback_and_rerank,
+)
 from service.pool import reset_page_cursor
 from service.profile import build_trait_profile
 from service.seed_flow import build_ranked_pool
@@ -103,9 +109,8 @@ async def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchReques
 
 
 @router.post("/rerank", dependencies=[Depends(limit_rerank)])
-async def rerank_pool(
+def rerank_pool(
     request: RerankRequest,
-    bg_tasks: BackgroundTasks,
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
     token = _require_token(x_session_token)
@@ -128,9 +133,7 @@ async def rerank_pool(
                     concept=request.concept,
                 )
             ],
-            request.fetch_more,
             upload_id=upload_id,
-            schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
         )
         return SessionResponse(pool=to_ItemResponse(result.pool), token=token)
     except Exception as e:
@@ -138,9 +141,8 @@ async def rerank_pool(
 
 
 @router.post("/rerank_batch", dependencies=[Depends(limit_rerank_batch)])
-async def rerank_batch(
+def rerank_batch(
     request: BatchRerankRequest,
-    bg_tasks: BackgroundTasks,
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
     token = _require_token(x_session_token)
@@ -156,20 +158,28 @@ async def rerank_batch(
             )
             for event in request.feedback
         ]
-        result = apply_feedback_and_rerank(
-            session_id,
-            events,
-            request.fetch_more,
-            upload_id=upload_id,
-            schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
-        )
+        result = apply_feedback_and_rerank(session_id, events, upload_id=upload_id)
         return SessionResponse(pool=to_ItemResponse(result.pool), token=token)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
 
+@router.post("/fetch_more", dependencies=[Depends(limit_search)])
+def fetch_more(
+    bg_tasks: BackgroundTasks,
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
+) -> FetchMoreResponse:
+    """Append one extra catalogue page to the session's stored pool."""
+    session_id, _upload_id = _resolve_session(x_session_token)
+    result = fetch_more_pool(
+        session_id,
+        schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
+    )
+    return FetchMoreResponse(added=result.added, exhausted=result.exhausted)
+
+
 @router.get("/trait-profile", dependencies=[Depends(limit_light)])
-async def trait_profile(
+def trait_profile(
     item_url: str | None = Query(default=None),
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ) -> TraitProfileResponse:
@@ -182,7 +192,7 @@ async def trait_profile(
 
 
 @router.post("/undo_feedback", dependencies=[Depends(limit_light)])
-async def undo_feedback(
+def undo_feedback(
     request: UndoFeedbackRequest,
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
@@ -200,7 +210,7 @@ async def undo_feedback(
 
 
 @router.get("/feedback/last", dependencies=[Depends(limit_light)])
-async def last_feedback(x_session_token: str | None = Header(default=None, alias="X-Session-Token")):
+def last_feedback(x_session_token: str | None = Header(default=None, alias="X-Session-Token")):
     """Return the most recent feedback event for a session (undo preview), or 404."""
     session_id, _upload_id = _resolve_session(x_session_token)
     fb = get_last_feedback(session_id)
