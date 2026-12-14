@@ -122,7 +122,7 @@ def zero_shot_classification(image: Image, candidate_tags: list[str], limit: int
     candidate_tags = list(dict.fromkeys(candidate_tags))
     probs = _candidate_probabilities(image, candidate_tags)
 
-    sorted_pairs = sorted(zip(candidate_tags, probs), key=lambda x: x[1], reverse=True)
+    sorted_pairs = sorted(zip(candidate_tags, probs, strict=False), key=lambda x: x[1], reverse=True)
 
     # Filter: Keep only those above threshold
     filtered_pairs = [pair for pair in sorted_pairs if pair[1] >= 0.1]

@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from api.limits import limit_analyze
@@ -11,7 +13,7 @@ router = APIRouter()
 
 
 @router.post("/analyze", response_model=AnalyseAnchorImageResponse, dependencies=[Depends(limit_analyze)])
-async def analyze_anchor_image(file: UploadFile = File(...)):
+async def analyze_anchor_image(file: Annotated[UploadFile, File()]):
     # Validate before the broad try/except so 413/415/422 are not masked as 500s.
     contents = await read_validated_image(file)
     try:
@@ -25,4 +27,4 @@ async def analyze_anchor_image(file: UploadFile = File(...)):
             analysis=AnalyseResponse(**analysis_payload),
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Analysis crashed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Analysis crashed: {str(e)}") from e

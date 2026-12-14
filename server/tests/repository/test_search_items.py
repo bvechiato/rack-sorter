@@ -20,8 +20,10 @@ def test_get_items_by_query_id(monkeypatch):
     class FakeConn:
         def __enter__(self):
             return self
+
         def __exit__(self, *exc):
             return False
+
         def __init__(self, rows):
             self._rows = rows
 
@@ -50,8 +52,10 @@ def test_insert_search_items_records(monkeypatch):
     class FakeConn:
         def __enter__(self):
             return self
+
         def __exit__(self, *exc):
             return False
+
         def __init__(self):
             self._data = None
 
@@ -59,8 +63,8 @@ def test_insert_search_items_records(monkeypatch):
             return self
 
         def executemany(self, sql, data):
-            recorded['sql'] = sql
-            recorded['data'] = data
+            recorded["sql"] = sql
+            recorded["data"] = data
 
         def commit(self):
             pass
@@ -69,10 +73,13 @@ def test_insert_search_items_records(monkeypatch):
             pass
 
     monkeypatch.setattr(mod, "db_connection", lambda: FakeConn())
-    items = [SearchItem(title="t", url="u", image_url=None, data={"a": 1}), {"title": "t2", "url": "u2", "image_url": None}]
+    items = [
+        SearchItem(title="t", url="u", image_url=None, data={"a": 1}),
+        {"title": "t2", "url": "u2", "image_url": None},
+    ]
     mod.insert_search_items(5, items)
-    assert 'data' in recorded
-    assert len(recorded['data']) == 2
+    assert "data" in recorded
+    assert len(recorded["data"]) == 2
 
 
 def test_insert_search_items_stores_clip_embedding_blob(monkeypatch):
@@ -81,14 +88,16 @@ def test_insert_search_items_stores_clip_embedding_blob(monkeypatch):
     class FakeConn:
         def __enter__(self):
             return self
+
         def __exit__(self, *exc):
             return False
+
         def cursor(self):
             return self
 
         def executemany(self, sql, data):
-            recorded['sql'] = sql
-            recorded['data'] = data
+            recorded["sql"] = sql
+            recorded["data"] = data
 
         def commit(self):
             pass
@@ -100,13 +109,13 @@ def test_insert_search_items_stores_clip_embedding_blob(monkeypatch):
     item = SearchItem(title="t", url="u", clip_embedding=[0.5] * 512, embedding=[0.1] * 768)
     mod.insert_search_items(5, [item])
 
-    row = recorded['data'][0]
-    assert 'clip_embedding' in recorded['sql']
+    row = recorded["data"][0]
+    assert "clip_embedding" in recorded["sql"]
     assert len(row) == 7
     assert len(row[6]) == 512 * 4  # float32 blob
 
     # The vector stays out of the JSON blob so stored payloads do not double up.
-    assert 'clip_embedding' not in json.loads(row[4])
+    assert "clip_embedding" not in json.loads(row[4])
 
 
 def test_get_items_by_query_id_hydrates_clip_embedding(monkeypatch):
@@ -117,8 +126,10 @@ def test_get_items_by_query_id_hydrates_clip_embedding(monkeypatch):
     class FakeConn:
         def __enter__(self):
             return self
+
         def __exit__(self, *exc):
             return False
+
         def cursor(self):
             return self
 
@@ -143,8 +154,10 @@ def test_get_item_urls_for_query(monkeypatch):
     class FakeConn:
         def __enter__(self):
             return self
+
         def __exit__(self, *exc):
             return False
+
         def cursor(self):
             return self
 

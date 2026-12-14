@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -32,7 +32,7 @@ class ItemResponse(BaseModel):
     url: str
     image_url: str
     similarity_score: float
-    rerank_score: Optional[float] = None
+    rerank_score: float | None = None
 
 
 class FetchInitialResponse(BaseModel):
@@ -67,7 +67,7 @@ class RerankRequest(BaseModel):
 
     item_url: str
     feedback_type: Literal["MORE", "LESS"]
-    concept: Optional[Trait] = None
+    concept: Trait | None = None
     # Pull one extra catalogue page before ranking; disable for offline/debug replays.
     fetch_more: bool = True
 
@@ -82,8 +82,8 @@ class FeedbackEvent(BaseModel):
 
     item_url: str
     feedback_type: Literal["MORE", "LESS"]
-    concept: Optional[Trait] = None
-    aesthetic: Optional[str] = None
+    concept: Trait | None = None
+    aesthetic: str | None = None
 
 
 class BatchRerankRequest(BaseModel):
@@ -106,4 +106,4 @@ class TraitProfileResponse(BaseModel):
     mean: dict[str, float]
     std: dict[str, float]
     anchor: dict[str, float]
-    item: Optional[dict[str, float]] = None
+    item: dict[str, float] | None = None

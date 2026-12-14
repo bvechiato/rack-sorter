@@ -18,8 +18,7 @@ class UnknownTokenError(Exception):
 
 
 _SESSION_COLUMNS = (
-    "id, token_hash, upload_id, query_id, page_cursor, first_fetch_skipped, "
-    "created_at, last_seen_at, revoked_at"
+    "id, token_hash, upload_id, query_id, page_cursor, first_fetch_skipped, created_at, last_seen_at, revoked_at"
 )
 
 
@@ -53,8 +52,7 @@ def get_page_state_by_query_id(query_id: int) -> tuple[int, bool]:
     """Return (next page cursor, native first-fetch skip already consumed)."""
     with db_connection() as conn:
         row = conn.execute(
-            "SELECT page_cursor, first_fetch_skipped FROM sessions "
-            "WHERE query_id = ? AND revoked_at IS NULL",
+            "SELECT page_cursor, first_fetch_skipped FROM sessions WHERE query_id = ? AND revoked_at IS NULL",
             (query_id,),
         ).fetchone()
     if row is None:
@@ -73,7 +71,6 @@ def set_page_state_for_query_id(query_id: int, page_cursor: int, first_fetch_ski
 def revoke_session(session_id: int) -> None:
     with db_connection() as conn:
         conn.execute(
-            "UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP "
-            "WHERE id = ?",
+            "UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP, last_seen_at = CURRENT_TIMESTAMP WHERE id = ?",
             (session_id,),
         )

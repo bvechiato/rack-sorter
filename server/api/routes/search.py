@@ -1,5 +1,4 @@
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 
@@ -37,17 +36,18 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-def _get_session(session_token: Optional[str]) -> SessionDTO:
+
+def _get_session(session_token: str | None) -> SessionDTO:
     """Resolve the only credential the API accepts. No client ids are trusted."""
     if not session_token:
         raise HTTPException(status_code=401, detail="session token is required")
     try:
         return get_session_by_token_hash(hash_token(session_token))
     except UnknownTokenError:
-        raise HTTPException(status_code=401, detail="invalid or revoked session token")
+        raise HTTPException(status_code=401, detail="invalid or revoked session token") from None
 
 
-def _resolve_session(session_token: Optional[str]) -> tuple[int, Optional[int]]:
+def _resolve_session(session_token: str | None) -> tuple[int, int | None]:
     """Return the session's query id and its upload id from the query row.
 
     The upload id always comes from the query row, never from the request, so a
@@ -59,7 +59,7 @@ def _resolve_session(session_token: Optional[str]) -> tuple[int, Optional[int]]:
     try:
         query = get_query_by_id(session.query_id)
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     return query.id, query.upload_id
 
 
@@ -67,7 +67,7 @@ def _resolve_session(session_token: Optional[str]) -> tuple[int, Optional[int]]:
 async def fetch_initial(
     bg_tasks: BackgroundTasks,
     request: FetchInitialRequest,
-    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ) -> SessionResponse:
     session = _get_session(x_session_token)
     if session.upload_id is None:
@@ -75,9 +75,7 @@ async def fetch_initial(
 
     processed_items, query_params = build_ranked_pool(request, upload_id=session.upload_id)
     logger.info("Constructed Query Parameters: %s", query_params)
-    query_id = save_query_to_db(
-        session.upload_id, request.keyword.replace(" ", "+"), query_params, processed_items
-    )
+    query_id = save_query_to_db(session.upload_id, request.keyword.replace(" ", "+"), query_params, processed_items)
     attach_query(session.id, query_id)
     bg_tasks.add_task(backfill_clip_for_query, query_id)
     reset_page_cursor(query_id)
@@ -103,7 +101,7 @@ async def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchReques
 async def rerank_pool(
     request: RerankRequest,
     bg_tasks: BackgroundTasks,
-    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
     session_id, upload_id = _resolve_session(x_session_token)
     logger.info(
@@ -130,14 +128,14 @@ async def rerank_pool(
         )
         return SessionResponse(pool=result.pool, token=x_session_token)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
 
 @router.post("/rerank_batch", dependencies=[Depends(limit_rerank_batch)])
 async def rerank_batch(
     request: BatchRerankRequest,
     bg_tasks: BackgroundTasks,
-    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
     session_id, upload_id = _resolve_session(x_session_token)
     logger.info("Received batch rerank: %d event(s) for query %s", len(request.feedback), session_id)
@@ -151,28 +149,26 @@ async def rerank_batch(
         )
         return SessionResponse(pool=result.pool, token=x_session_token)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
 
 @router.get("/trait-profile", dependencies=[Depends(limit_light)])
 async def trait_profile(
-    item_url: Optional[str] = Query(default=None),
-    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+    item_url: str | None = Query(default=None),
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ) -> TraitProfileResponse:
     """Debug view: where the anchor and the current top results sit on every trait axis."""
     session_id, resolved_upload_id = _resolve_session(x_session_token)
     try:
-        return TraitProfileResponse(
-            **build_trait_profile(session_id, item_url=item_url, upload_id=resolved_upload_id)
-        )
+        return TraitProfileResponse(**build_trait_profile(session_id, item_url=item_url, upload_id=resolved_upload_id))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Trait profile failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Trait profile failed: {str(e)}") from e
 
 
 @router.post("/undo_feedback", dependencies=[Depends(limit_light)])
 async def undo_feedback(
     request: UndoFeedbackRequest,
-    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+    x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
     """Remove the last feedback event for a session and re-rank without fetching."""
     session_id, upload_id = _resolve_session(x_session_token)
@@ -181,13 +177,13 @@ async def undo_feedback(
         result = undo_feedback_and_rerank(session_id, upload_id=upload_id)
         return SessionResponse(pool=result.pool, token=x_session_token)
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Undo failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Undo failed: {str(e)}") from e
 
 
 @router.get("/feedback/last", dependencies=[Depends(limit_light)])
-async def last_feedback(x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token")):
+async def last_feedback(x_session_token: str | None = Header(default=None, alias="X-Session-Token")):
     """Return the most recent feedback event for a session (undo preview), or 404."""
     session_id, _upload_id = _resolve_session(x_session_token)
     fb = get_last_feedback_for_query(session_id)

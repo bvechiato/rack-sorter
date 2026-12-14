@@ -88,9 +88,9 @@ export function search(): Command {
         maxPrice: String(filters.maxPrice),
         selectedConditions: filters.selectedConditions.join(','),
       };
-      const poolData = mode === 'keyword'
-        ? await searchKeyword(common)
-        : await fetchInitial(common, uploadToken);
+      const poolData = uploadToken
+        ? await fetchInitial(common, uploadToken)
+        : await searchKeyword(common);
       console.log(`[INFO] Sending scrape request with filters: ${JSON.stringify(common)}`);
       dispatch({
         type: 'SCRAPE_SUCCESS',
@@ -219,10 +219,10 @@ export function confirmUndo(): Command {
       const rankedData = await undoFeedback(ref.sessionToken);
       dispatch({ type: 'UNDO_SUCCESS', pool: rankedData.pool || [], sessionToken: ref.sessionToken });
       await fetchLastFeedback(ref)({ dispatch });
-    } catch (err: any) {
+    } catch (err) {
       // Reopen the confirmation so the user can retry or cancel.
       dispatch({ type: 'UNDO_ERROR', sessionToken: ref.sessionToken });
-      throw new Error(err?.message || 'Undo failed');
+      throw new Error((err instanceof Error && err.message) || 'Undo failed');
     }
   };
 }

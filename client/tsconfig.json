@@ -12,7 +12,7 @@
     "noEmit": true,
     "allowJs": false,
     "resolveJsonModule": true,
-    "strict": false
+    "strict": true
   },
   "include": ["src/**/*", "test/**/*", "test/e2e/**/*", "playwright.config.ts"],
   "exclude": ["node_modules", "dist"]

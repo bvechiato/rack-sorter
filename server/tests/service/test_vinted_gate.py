@@ -1,5 +1,6 @@
 """Global spacer for outbound Vinted calls, and its use at every call site."""
 
+import contextlib
 from types import SimpleNamespace
 
 import service.native_search as native
@@ -79,10 +80,8 @@ def test_every_outbound_call_site_uses_the_gate(monkeypatch):
 
     native._guest_session()  # guest homepage GET
     native.upload_query_image(b"bytes")  # guest GET + image upload POST
-    try:
-        native.fetch_image_search_page("q=1")  # guest GET + catalog GET
-    except native.NativeSearchError:
-        pass  # empty stub HTML; the gate ran before the request
+    with contextlib.suppress(native.NativeSearchError):
+        native.fetch_image_search_page("q=1")  # guest GET + catalog GET (empty stub HTML; gate ran first)
     scraper.scrape_vinted_pool("q=1")  # keyword catalog GET
 
     assert calls == ["native"] * 5 + ["scraper"]

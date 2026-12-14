@@ -8,7 +8,7 @@ Candidates are then scored by their projection onto that axis. See
 `docs/design/trait-aspect-feedback.md`.
 """
 
-from typing import Dict, Literal, Optional
+from typing import Literal
 
 import numpy as np
 
@@ -21,7 +21,7 @@ TRAIT_KEYS: tuple[str, ...] = ("sleeves", "neckline", "length", "pattern", "fit"
 
 # (positive prompt, negative prompt) per trait. Prompts describe the *positive* end
 # of the axis; `s_i` therefore grows toward the positive pole.
-TRAIT_PROMPTS: Dict[str, tuple[str, str]] = {
+TRAIT_PROMPTS: dict[str, tuple[str, str]] = {
     "sleeves": ("long sleeves", "sleeveless garment"),
     "neckline": ("collared buttoned neckline", "open low neckline"),
     "length": ("long maxi length garment", "cropped short length garment"),
@@ -46,10 +46,10 @@ MIN_TRAIT_SPREAD = 1e-3
 # is folded, so event order cannot change the result.
 MAX_TRAIT_ADJUSTMENT = 0.8
 
-_axes: Dict[str, np.ndarray] = {}
+_axes: dict[str, np.ndarray] = {}
 
 
-def get_trait_axes() -> Dict[str, np.ndarray]:
+def get_trait_axes() -> dict[str, np.ndarray]:
     """Build (and cache) the unit axis for every trait.
 
     The CLIP model is imported lazily so importing this module (e.g. from tests or
@@ -79,5 +79,5 @@ def get_trait_axes() -> Dict[str, np.ndarray]:
     return _axes
 
 
-def is_trait(value: Optional[str]) -> bool:
+def is_trait(value: str | None) -> bool:
     return value in TRAIT_PROMPTS

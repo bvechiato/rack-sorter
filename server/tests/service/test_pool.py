@@ -13,9 +13,7 @@ def _item(url: str) -> SearchItem:
 def session_state(monkeypatch):
     """In-memory stand-in for the sessions table's page state."""
     state: dict[int, tuple[int, bool]] = {}
-    monkeypatch.setattr(
-        pool, "get_page_state_by_query_id", lambda query_id: state.get(query_id, (1, False))
-    )
+    monkeypatch.setattr(pool, "get_page_state_by_query_id", lambda query_id: state.get(query_id, (1, False)))
     monkeypatch.setattr(
         pool,
         "set_page_state_for_query_id",
@@ -28,16 +26,12 @@ def _stub_query(monkeypatch, params="search_text=blouse", upload_id=None):
     monkeypatch.setattr(
         pool,
         "get_query_by_id",
-        lambda query_id: QueryDTO(
-            id=query_id, search_keyword="blouse", query_params=params, upload_id=upload_id
-        ),
+        lambda query_id: QueryDTO(id=query_id, search_keyword="blouse", query_params=params, upload_id=upload_id),
     )
 
 
 def _stub_rank(monkeypatch):
-    monkeypatch.setattr(
-        pool, "process_and_rank_pool", lambda items, upload_id=None, keyword_mode=False: list(items)
-    )
+    monkeypatch.setattr(pool, "process_and_rank_pool", lambda items, upload_id=None, keyword_mode=False: list(items))
 
 
 def test_first_fetch_is_skipped_only_once_for_native_queries(monkeypatch):

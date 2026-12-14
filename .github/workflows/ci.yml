@@ -45,8 +45,10 @@ jobs:
       - name: Migration dry run
         run: alembic upgrade head --sql
 
-      - name: Lint (ruff)
-        run: ruff check .
+      - name: Lint & format (ruff)
+        run: |
+          ruff check .
+          ruff format --check .
 
       - name: Run tests & verify E2E flow generation
         run: |

@@ -1,7 +1,6 @@
 """Rerank orchestration: blends DINO visual feedback with trait-axis steering."""
 
 import logging
-from typing import List, Set
 
 from dtos import RerankFeedback, SearchItem
 from model.repository.search_items import get_item_by_url  # noqa: F401
@@ -24,11 +23,11 @@ CLIP_DIM = CLIP_DIM
 
 
 def rerank(
-    previous_results: Set[SearchItem],
-    feedback_history: List[RerankFeedback],
+    previous_results: set[SearchItem],
+    feedback_history: list[RerankFeedback],
     query_id: int,
     upload_id: int | None = None,
-) -> List[SearchItem]:
+) -> list[SearchItem]:
     logger.debug("Running dual-engine rerank pipeline on %d items.", len(previous_results))
 
     # Aesthetic events are absolute (they carry a phrase, not a clicked item), so they must

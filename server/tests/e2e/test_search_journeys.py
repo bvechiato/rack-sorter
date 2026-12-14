@@ -80,7 +80,9 @@ def test_search_keyword_mints_a_token_without_an_upload(client, db, vinted, fake
     assert vinted.catalog_queries[0].get("search_text") == ["blue dress"]  # parse_qs decodes '+'
 
 
-def test_fetch_initial_uses_the_keyword_scraper_in_keyword_seed_mode(client, db, vinted, fake_ml, png_bytes, monkeypatch):
+def test_fetch_initial_uses_the_keyword_scraper_in_keyword_seed_mode(
+    client, db, vinted, fake_ml, png_bytes, monkeypatch
+):
     monkeypatch.setenv("RS_SEED_MODE", "keyword")
     token = _analyze(client, png_bytes)
 

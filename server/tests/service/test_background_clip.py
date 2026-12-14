@@ -39,8 +39,6 @@ def test_backfill_skips_items_that_already_have_vectors(monkeypatch):
 
 
 def test_backfill_is_fail_soft(monkeypatch):
-    monkeypatch.setattr(
-        mod, "get_results_by_query_id", MagicMock(side_effect=RuntimeError("db down"))
-    )
+    monkeypatch.setattr(mod, "get_results_by_query_id", MagicMock(side_effect=RuntimeError("db down")))
 
     mod.backfill_clip_for_query(7)  # must not raise from a BackgroundTask

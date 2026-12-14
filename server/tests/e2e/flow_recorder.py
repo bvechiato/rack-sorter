@@ -197,7 +197,9 @@ def parse_sql_operation(sql: str) -> tuple[str, str] | None:
     return None
 
 
-def summarize_http_request(method: str, url: str, *, json_body: Any = None, files: Any = None, params: Any = None) -> str:
+def summarize_http_request(
+    method: str, url: str, *, json_body: Any = None, files: Any = None, params: Any = None
+) -> str:
     path = str(url).split("?", 1)[0]
     hints: list[str] = []
     if files:
@@ -220,9 +222,7 @@ def summarize_http_request(method: str, url: str, *, json_body: Any = None, file
                     hints.append(str(first["feedback_type"]))
         elif json_body.get("feedback_type"):
             hints.append(str(json_body["feedback_type"]))
-    if isinstance(params, dict) and params.get("item_url"):
-        hints.append("with item_url")
-    elif "?" in str(url) and "item_url=" in str(url):
+    if isinstance(params, dict) and params.get("item_url") or "?" in str(url) and "item_url=" in str(url):
         hints.append("with item_url")
     suffix = f" ({', '.join(hints)})" if hints else ""
     return f"{method.upper()} {path}{suffix}"

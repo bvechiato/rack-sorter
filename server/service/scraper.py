@@ -118,4 +118,4 @@ def scrape_vinted_pool(query_params: str) -> list[SearchItem]:
     except HTTPException as http_err:
         raise http_err
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Scraper sub-system error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Scraper sub-system error: {str(e)}") from e

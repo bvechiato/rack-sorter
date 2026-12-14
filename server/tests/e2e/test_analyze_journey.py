@@ -15,7 +15,7 @@ def test_analyze_returns_a_token_and_analysis(client, db, vinted, fake_ml, png_b
     assert response.status_code == 200
     body = response.json()
     assert body["token"].startswith("rs_")
-    assert ANALYSIS_KEYS <= set(body["analysis"])
+    assert set(body["analysis"]) >= ANALYSIS_KEYS
 
     # DB side effects: upload row with both anchor vectors + the native image id,
     # clip tags, and the session row pointing at the upload.

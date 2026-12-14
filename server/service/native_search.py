@@ -9,7 +9,6 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from typing import Optional
 
 import curl_cffi
 from curl_cffi import requests
@@ -44,7 +43,7 @@ class NativeSearchError(RuntimeError):
 @dataclass
 class NativePage:
     items: set[SearchItem]
-    total_pages: Optional[int] = None
+    total_pages: int | None = None
 
 
 def _guest_session() -> requests.Session:

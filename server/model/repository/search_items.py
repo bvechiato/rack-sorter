@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Iterable, List, Union
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -30,14 +30,17 @@ def _vector_to_blob(vector) -> bytes | None:
         return None
 
 
-def get_items_by_query_id(query_id: int) -> List[SearchItem]:
+def get_items_by_query_id(query_id: int) -> list[SearchItem]:
     with db_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT title, url, image_url, blob_data, embedding, clip_embedding
             FROM search_items
             WHERE query_id = ?
-        """, (query_id,))
+        """,
+            (query_id,),
+        )
         results = cursor.fetchall()
 
     items = []
@@ -62,13 +65,16 @@ def get_item_urls_for_query(query_id: int) -> set[str]:
 def get_item_by_url(item_url: str) -> SearchItem:
     with db_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT blob_data, embedding, clip_embedding
             FROM search_items
             WHERE url = ?
             ORDER BY id DESC
             LIMIT 1
-        """, (item_url,))
+        """,
+            (item_url,),
+        )
         result = cursor.fetchone()
 
     if not result:
@@ -81,7 +87,7 @@ def get_item_by_url(item_url: str) -> SearchItem:
     return si
 
 
-def insert_search_items(query_id, items: Iterable[Union[SearchItem, dict]]):
+def insert_search_items(query_id, items: Iterable[SearchItem | dict]):
     """Insert multiple search items. Accepts either `SearchItem` instances or dict-like objects.
     Stores `embedding` into the `embedding` BLOB column when present.
     """
@@ -95,32 +101,37 @@ def insert_search_items(query_id, items: Iterable[Union[SearchItem, dict]]):
             embedding = i.embedding
             clip_embedding = i.clip_embedding
         else:
-            blob = json.dumps({k: v for k, v in i.items() if k != 'clip_embedding'})
-            title = i.get('title')
-            url = i.get('url')
-            image_url = i.get('image_url')
-            embedding = i.get('embedding')
-            clip_embedding = i.get('clip_embedding')
+            blob = json.dumps({k: v for k, v in i.items() if k != "clip_embedding"})
+            title = i.get("title")
+            url = i.get("url")
+            image_url = i.get("image_url")
+            embedding = i.get("embedding")
+            clip_embedding = i.get("clip_embedding")
 
-        item_data.append((
-            query_id,
-            title,
-            url,
-            image_url,
-            blob,
-            _vector_to_blob(embedding),
-            _vector_to_blob(clip_embedding),
-        ))
+        item_data.append(
+            (
+                query_id,
+                title,
+                url,
+                image_url,
+                blob,
+                _vector_to_blob(embedding),
+                _vector_to_blob(clip_embedding),
+            )
+        )
 
     with db_connection() as conn:
         cursor = conn.cursor()
-        cursor.executemany("""
+        cursor.executemany(
+            """
             INSERT INTO search_items (query_id, title, url, image_url, blob_data, embedding, clip_embedding)
             VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, item_data)
+        """,
+            item_data,
+        )
 
 
-def update_item_clip_embedding(item_url: str, clip_embedding: Union[list, np.ndarray, None]):
+def update_item_clip_embedding(item_url: str, clip_embedding: list | np.ndarray | None):
     """Update the FashionCLIP (`clip_embedding`) BLOB for an item identified by `url`."""
     with db_connection() as conn:
         cursor = conn.cursor()
@@ -134,7 +145,7 @@ def update_item_clip_embedding(item_url: str, clip_embedding: Union[list, np.nda
         raise ValueError(f"No item found for URL: {item_url}")
 
 
-def update_item_embedding(item_url: str, embedding: Union[list, np.ndarray]):
+def update_item_embedding(item_url: str, embedding: list | np.ndarray):
     """Update the `embedding` BLOB for an item identified by `url`.
     Also updates the JSON `blob_data` to include the embedding list if present.
     """
@@ -157,7 +168,7 @@ def update_item_embedding(item_url: str, embedding: Union[list, np.ndarray]):
         except Exception:
             data = {}
 
-        data['embedding'] = list(np.asarray(embedding).tolist()) if embedding is not None else None
+        data["embedding"] = list(np.asarray(embedding).tolist()) if embedding is not None else None
 
         cursor.execute(
             """

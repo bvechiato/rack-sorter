@@ -63,9 +63,18 @@ def test_format_sql_rows_detail_redacts_vectors_and_bytes():
 
 
 def test_classify_flow_categories():
-    assert classify_flow("test_analyze_returns_a_token", [{"is_setup": False, "status": "200", "events": []}]) == "main flow"
-    assert classify_flow("test_analyze_requires_a_file", [{"is_setup": False, "status": "422", "events": []}]) == "validation"
-    assert classify_flow("test_keyword_non_200_returns_502", [{"is_setup": False, "status": "502", "events": []}]) == "error"
+    assert (
+        classify_flow("test_analyze_returns_a_token", [{"is_setup": False, "status": "200", "events": []}])
+        == "main flow"
+    )
+    assert (
+        classify_flow("test_analyze_requires_a_file", [{"is_setup": False, "status": "422", "events": []}])
+        == "validation"
+    )
+    assert (
+        classify_flow("test_keyword_non_200_returns_502", [{"is_setup": False, "status": "502", "events": []}])
+        == "error"
+    )
     assert classify_flow("test_tokens_are_isolated", [{"is_setup": False, "status": "200", "events": []}]) == "security"
     assert (
         classify_flow(

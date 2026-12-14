@@ -1,7 +1,7 @@
 """Trait-axis scoring: fold signed CLIP feedback onto candidate projections."""
 
 import logging
-from typing import Dict, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -15,7 +15,7 @@ def apply_trait_modifiers(
     items: Sequence[SearchItem],
     trait_feedback: Sequence[RerankFeedback],
     anchor_clip,
-    axes: Dict[str, np.ndarray],
+    axes: dict[str, np.ndarray],
 ):
     """Fold trait feedback onto the CLIP projection of every candidate."""
 
@@ -32,7 +32,7 @@ def apply_trait_modifiers(
         return stats
 
     # Last-write-wins per (item_url, concept).
-    latest: Dict[Tuple[str, str], RerankFeedback] = {}
+    latest: dict[tuple[str, str], RerankFeedback] = {}
     for fb in trait_feedback:
         key = (fb.item_url, (fb.concept or "").strip().lower())
         latest.pop(key, None)
@@ -47,8 +47,8 @@ def apply_trait_modifiers(
         stats["skipped_missing_vector"] = len(trait_feedback)
         return stats
 
-    adjustments: Dict[str, float] = {item.url: 0.0 for item in items}
-    z_cache: Dict[str, Optional[Dict[str, float]]] = {}
+    adjustments: dict[str, float] = {item.url: 0.0 for item in items}
+    z_cache: dict[str, dict[str, float] | None] = {}
 
     for fb in events:
         key = (fb.concept or "").strip().lower()
@@ -115,7 +115,7 @@ def apply_trait_modifiers(
 
 
 def _axis_z_scores(items, axis):
-    raw: Dict[str, float] = {}
+    raw: dict[str, float] = {}
     for item in items:
         vector = _unit(item.clip_embedding)
         if vector is None:
