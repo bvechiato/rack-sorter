@@ -83,7 +83,7 @@ def _rsc_page(page: int, per_page: int, total_pages: int) -> str:
             f'\\"url\\":\\"\\/items\\/native-{idx}\\",'
             f'\\"thumbnailUrl\\":\\"https:\\/\\/images1.vinted.net\\/native-{idx}.jpg\\",'
             f'\\"catalogTracking\\":{{\\"searchScore\\":{1000 - idx}}}'
-            '}'
+            "}"
         )
     chunks.append(f'\\"total_pages\\":{total_pages}')
     return '<html><body><script>self.__next_f.push([1,"' + "".join(chunks) + '"])</script></body></html>'
@@ -97,7 +97,7 @@ def _keyword_page(page: int, per_page: int) -> str:
             '<div class="feed-grid__item">'
             f'<img src="https://images1.vinted.net/keyword-{idx}.jpg" alt="Keyword item {idx}">'
             f'<a href="/items/keyword-{idx}"></a>'
-            '</div>'
+            "</div>"
         )
     return f"<html><body>{''.join(divs)}</body></html>"
 
@@ -153,11 +153,17 @@ class VintedStub:
                                 f"GET /catalog (keyword, page {page})",
                                 detail=f"GET {self.path}",
                             )
-                            resp = f"200 ({stub.per_page} items)" if stub.keyword_status == 200 else str(stub.keyword_status)
+                            resp = (
+                                f"200 ({stub.per_page} items)"
+                                if stub.keyword_status == 200
+                                else str(stub.keyword_status)
+                            )
                             stub.recorder.record("Vinted", "FastAPI", resp, dashed=True)
                         self._send(stub.keyword_status, body)
                     else:
-                        body = _rsc_page(page, stub.per_page, stub.total_pages) if stub.native_status == 200 else "blocked"
+                        body = (
+                            _rsc_page(page, stub.per_page, stub.total_pages) if stub.native_status == 200 else "blocked"
+                        )
                         if stub.recorder:
                             stub.recorder.record(
                                 "FastAPI",
@@ -165,7 +171,9 @@ class VintedStub:
                                 f"GET /catalog (native, page {page})",
                                 detail=f"GET {self.path}",
                             )
-                            resp = f"200 ({stub.per_page} items)" if stub.native_status == 200 else str(stub.native_status)
+                            resp = (
+                                f"200 ({stub.per_page} items)" if stub.native_status == 200 else str(stub.native_status)
+                            )
                             stub.recorder.record("Vinted", "FastAPI", resp, dashed=True)
                         self._send(stub.native_status, body)
                 else:

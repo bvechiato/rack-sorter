@@ -3,19 +3,20 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import KeywordSuggestions from '../../src/components/KeywordSuggestions';
 
-(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('KeywordSuggestions', () => {
   let container: HTMLDivElement | undefined;
   let root: Root | undefined;
 
   const render = (keywords: string[], confirmedKeyword: string) => {
-    if (!root) {
+    if (!root || !container) {
       container = document.createElement('div');
       document.body.appendChild(container);
       root = createRoot(container);
     }
     const activeRoot = root;
+    const activeContainer = container;
     act(() => {
       activeRoot.render(
         <KeywordSuggestions
@@ -25,7 +26,7 @@ describe('KeywordSuggestions', () => {
         />,
       );
     });
-    return Array.from(container.querySelectorAll('.chip'));
+    return Array.from(activeContainer.querySelectorAll('.chip'));
   };
 
   afterEach(() => {

@@ -54,7 +54,9 @@ def test_aesthetic_axis_zero_vector_raises(monkeypatch):
 def test_aesthetic_steering_is_absolute_toward_the_phrase(monkeypatch):
     _inject_text_embeddings(monkeypatch)
     items = _pool()
-    aesthetic_scoring.apply_aesthetic_modifiers(items, [RerankFeedback(item_url="formal", feedback_type="MORE", aesthetic="formal")])
+    aesthetic_scoring.apply_aesthetic_modifiers(
+        items, [RerankFeedback(item_url="formal", feedback_type="MORE", aesthetic="formal")]
+    )
     by_url = {item.url: item for item in items}
     assert by_url["formal"].rerank_score > by_url["casual"].rerank_score
 
@@ -62,9 +64,13 @@ def test_aesthetic_steering_is_absolute_toward_the_phrase(monkeypatch):
 def test_aesthetic_steering_does_not_depend_on_the_event_item_url(monkeypatch):
     _inject_text_embeddings(monkeypatch)
     run_a = _pool()
-    aesthetic_scoring.apply_aesthetic_modifiers(run_a, [RerankFeedback(item_url="casual", feedback_type="MORE", aesthetic="formal")])
+    aesthetic_scoring.apply_aesthetic_modifiers(
+        run_a, [RerankFeedback(item_url="casual", feedback_type="MORE", aesthetic="formal")]
+    )
     run_b = _pool()
-    aesthetic_scoring.apply_aesthetic_modifiers(run_b, [RerankFeedback(item_url="formal", feedback_type="MORE", aesthetic="formal")])
+    aesthetic_scoring.apply_aesthetic_modifiers(
+        run_b, [RerankFeedback(item_url="formal", feedback_type="MORE", aesthetic="formal")]
+    )
     assert {item.url: item.rerank_score for item in run_a} == pytest.approx(
         {item.url: item.rerank_score for item in run_b}
     )
@@ -221,7 +227,9 @@ def test_shared_cap_clamps(monkeypatch):
     assert stats["clamped"] > 0
     by_url = {item.url: item for item in items}
     assert by_url["u_out"].rerank_score == pytest.approx(traits.MAX_TRAIT_ADJUSTMENT)
-    assert all(item.rerank_score is not None and abs(item.rerank_score) <= traits.MAX_TRAIT_ADJUSTMENT + 1e-9 for item in items)
+    assert all(
+        item.rerank_score is not None and abs(item.rerank_score) <= traits.MAX_TRAIT_ADJUSTMENT + 1e-9 for item in items
+    )
 
 
 def test_dino_vector_in_clip_slot_fails_loudly(monkeypatch):
@@ -237,8 +245,22 @@ def test_dino_vector_in_clip_slot_fails_loudly(monkeypatch):
 def test_rerank_integration_aesthetic_only(monkeypatch):
     _inject_text_embeddings(monkeypatch)
     items = [
-        SearchItem(title="a", url="formal", image_url="a.jpg", embedding=[0.0, 1.0], clip_embedding=[0.8, 0.6], similarity_score=0.5),
-        SearchItem(title="b", url="casual", image_url="b.jpg", embedding=[0.0, 1.0], clip_embedding=[-0.8, 0.6], similarity_score=0.5),
+        SearchItem(
+            title="a",
+            url="formal",
+            image_url="a.jpg",
+            embedding=[0.0, 1.0],
+            clip_embedding=[0.8, 0.6],
+            similarity_score=0.5,
+        ),
+        SearchItem(
+            title="b",
+            url="casual",
+            image_url="b.jpg",
+            embedding=[0.0, 1.0],
+            clip_embedding=[-0.8, 0.6],
+            similarity_score=0.5,
+        ),
     ]
     monkeypatch.setattr(rerank_module, "visual_anchor", lambda upload_id, batch: np.array([[0.0, 1.0]]))
     history = [RerankFeedback(item_url="formal", feedback_type="MORE", aesthetic="formal")]

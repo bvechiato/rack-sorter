@@ -71,7 +71,11 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
         suggestedKeywords: [...new Set(analysis.classified_tags ?? [])],
         showSuggestions: true,
         suggestedColours: [
-          ...new Set([analysis.colour_archetype, ...(analysis.colour_classified_tags ?? [])]),
+          ...new Set(
+            [analysis.colour_archetype, ...(analysis.colour_classified_tags ?? [])].filter(
+              (colour): colour is string => Boolean(colour),
+            ),
+          ),
         ],
         suggestedCategory: analysis.category_archetype ?? null,
       };

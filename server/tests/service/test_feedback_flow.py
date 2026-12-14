@@ -16,9 +16,7 @@ def _stub_query(monkeypatch, params="search_by_image_id=06_abc"):
     monkeypatch.setattr(
         mod,
         "get_query_by_id",
-        lambda query_id: QueryDTO(
-            id=query_id, search_keyword="blue", query_params=params, upload_id=6
-        ),
+        lambda query_id: QueryDTO(id=query_id, search_keyword="blue", query_params=params, upload_id=6),
     )
 
 
@@ -189,9 +187,7 @@ def test_feedback_and_undo_are_keyed_by_query_not_upload(monkeypatch):
     monkeypatch.setattr(mod, "to_ItemResponse", _item_response)
 
     event = FeedbackEvent(item_url="a", feedback_type="MORE", concept="sleeves")
-    applied = mod.apply_feedback_and_rerank(
-        77, [event], fetch_more=False, upload_id=6
-    )
+    applied = mod.apply_feedback_and_rerank(77, [event], fetch_more=False, upload_id=6)
     undone = mod.undo_feedback_and_rerank(77, upload_id=6)
 
     assert insert.call_args.args[0] == 77

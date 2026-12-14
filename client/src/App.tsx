@@ -35,21 +35,23 @@ function App() {
     ? search.products.find(product => product.url === ui.traitSheetUrl) ?? null
     : null;
 
+  const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
   const handleImageUpload = async (file: File | null) => {
     if (!file) return;
-    try { await actions.analyzeImage(file); } catch (err: any) { actions.showError(err.message); }
+    try { await actions.analyzeImage(file); } catch (err) { actions.showError(errorMessage(err)); }
   };
   const handleScrape = async () => {
-    try { await actions.search(); } catch (err: any) { actions.showError(err.message); }
+    try { await actions.search(); } catch (err) { actions.showError(errorMessage(err)); }
   };
   const handleToggleAesthetic = async (phrase: string) => {
-    try { await actions.toggleAesthetic(phrase); } catch (err: any) { actions.showError(err.message); }
+    try { await actions.toggleAesthetic(phrase); } catch (err) { actions.showError(errorMessage(err)); }
   };
   const handleFeedback = async (itemUrl: string, feedbackType: 'MORE' | 'LESS') => {
-    try { await actions.submitFeedback(itemUrl, feedbackType); } catch (err: any) { actions.showError(err.message); }
+    try { await actions.submitFeedback(itemUrl, feedbackType); } catch (err) { actions.showError(errorMessage(err)); }
   };
   const handleConfirmUndo = async () => {
-    try { await actions.confirmUndo(); } catch (err: any) { actions.showError(err.message); }
+    try { await actions.confirmUndo(); } catch (err) { actions.showError(errorMessage(err)); }
   };
 
   return (

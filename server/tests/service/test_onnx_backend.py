@@ -12,7 +12,9 @@ from service.scoring import DINO_DIM
 class _FakeOnnxSession:
     """Minimal stand-in for `onnxruntime.InferenceSession`."""
 
-    def __init__(self, output_name="pooler_output", output_shape=(None, DINO_DIM), output=None, input_name="pixel_values"):
+    def __init__(
+        self, output_name="pooler_output", output_shape=(None, DINO_DIM), output=None, input_name="pixel_values"
+    ):
         self._inputs = [SimpleNamespace(name=input_name)]
         self._outputs = [SimpleNamespace(name=output_name, shape=list(output_shape))]
         self._output = output
@@ -56,7 +58,7 @@ def test_forward_onnx_maps_pixel_values_to_pooler_output(monkeypatch):
     assert out.shape == (3, DINO_DIM)
     output_names, feed = session.calls[0]
     assert output_names == ["pooler_output"]
-    (in_name, tensor), = feed.items()
+    ((in_name, tensor),) = feed.items()
     assert in_name == "pixel_values"
     assert tensor.dtype == np.float32
     assert tensor.shape == (3, 3, 224, 224)
@@ -80,8 +82,13 @@ def test_forward_onnx_accepts_transformers_batch_feature():
 
 def test_pooler_output_name_prefers_literal_then_shape_then_first():
     assert rank._pooler_output_name(_FakeOnnxSession(output_name="pooler_output")) == "pooler_output"
-    assert rank._pooler_output_name(_FakeOnnxSession(output_name="output_1", output_shape=(None, DINO_DIM))) == "output_1"
-    assert rank._pooler_output_name(_FakeOnnxSession(output_name="something_else", output_shape=(None, 12))) == "something_else"
+    assert (
+        rank._pooler_output_name(_FakeOnnxSession(output_name="output_1", output_shape=(None, DINO_DIM))) == "output_1"
+    )
+    assert (
+        rank._pooler_output_name(_FakeOnnxSession(output_name="something_else", output_shape=(None, 12)))
+        == "something_else"
+    )
 
 
 def test_forward_dispatches_onnx_when_backend_onnx(monkeypatch):

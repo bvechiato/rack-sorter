@@ -118,7 +118,11 @@ def test_fetch_initial_caps_native_response_but_saves_the_full_pool(monkeypatch)
         saved["items"] = items
         return 11
 
-    monkeypatch.setattr(search, "build_ranked_pool", lambda request, *, keyword_mode=False, upload_id=None: (items, "search_by_image_id=06_abc"))
+    monkeypatch.setattr(
+        search,
+        "build_ranked_pool",
+        lambda request, *, keyword_mode=False, upload_id=None: (items, "search_by_image_id=06_abc"),
+    )
     monkeypatch.setattr(search, "save_query_to_db", fake_save)
     monkeypatch.setattr(search, "reset_page_cursor", lambda query_id: None)
     monkeypatch.setattr(search, "attach_query", lambda session_id, query_id: None)
@@ -161,9 +165,7 @@ def test_search_keyword_creates_a_session_without_an_upload(monkeypatch):
     monkeypatch.setattr(
         search,
         "create_session",
-        lambda token_hash, upload_id=None, query_id=None: seen.update(
-            session=(token_hash, upload_id, query_id)
-        ),
+        lambda token_hash, upload_id=None, query_id=None: seen.update(session=(token_hash, upload_id, query_id)),
     )
 
     real_display = search.display_items
@@ -312,9 +314,7 @@ def test_analyze_delegates_to_analysis_flow(monkeypatch):
     monkeypatch.setattr(
         analyze,
         "create_session",
-        lambda token_hash, upload_id=None, query_id=None: seen.update(
-            session=(token_hash, upload_id, query_id)
-        ),
+        lambda token_hash, upload_id=None, query_id=None: seen.update(session=(token_hash, upload_id, query_id)),
     )
 
     response = asyncio.run(analyze.analyze_anchor_image(SimpleNamespace(read=_read_image, content_type="image/png")))

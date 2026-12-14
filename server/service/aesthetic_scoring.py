@@ -13,7 +13,7 @@ off). The history is append-only, so last-write-wins per phrase is what makes re
 """
 
 import logging
-from typing import Dict, Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -24,7 +24,7 @@ from service.trait_scoring import _axis_z_scores
 logger = logging.getLogger(__name__)
 
 # phrase (stripped, lower-cased) -> unit axis. Same intent typed twice shares one axis.
-_axis_cache: Dict[str, np.ndarray] = {}
+_axis_cache: dict[str, np.ndarray] = {}
 
 
 def get_aesthetic_axis(phrase: str) -> np.ndarray:
@@ -46,9 +46,9 @@ def get_aesthetic_axis(phrase: str) -> np.ndarray:
 def apply_aesthetic_modifiers(
     items: Sequence[SearchItem],
     aesthetic_feedback: Sequence[RerankFeedback],
-) -> Dict:
+) -> dict:
     """Fold aesthetic feedback onto the pool: additive, absolute, per-phrase last-write-wins."""
-    stats: Dict[str, int] = {
+    stats: dict[str, int] = {
         "events": len(aesthetic_feedback),
         "superseded": 0,
         "removed": 0,
@@ -64,7 +64,7 @@ def apply_aesthetic_modifiers(
     # Last-write-wins per phrase (mirrors the physical lanes' per-concept dedupe): the
     # history is append-only, so the last event for a phrase carries the user's intent —
     # including a trailing LESS, which switches the phrase off.
-    latest: Dict[str, RerankFeedback] = {}
+    latest: dict[str, RerankFeedback] = {}
     for fb in aesthetic_feedback:
         phrase = (fb.aesthetic or "").strip()
         if not phrase:
@@ -87,7 +87,7 @@ def apply_aesthetic_modifiers(
     if not active and stats["removed"]:
         return stats
 
-    adjustments: Dict[str, float] = {item.url: 0.0 for item in items}
+    adjustments: dict[str, float] = {item.url: 0.0 for item in items}
     for fb in active:
         phrase = (fb.aesthetic or "").strip()
         axis = get_aesthetic_axis(phrase)

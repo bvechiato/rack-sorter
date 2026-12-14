@@ -132,11 +132,14 @@ def test_tokens_are_isolated_between_sessions(client, db, vinted, fake_ml):
     first = client.post("/search_keyword", json=KEYWORD_FIELDS).json()["token"]
     second = client.post("/search_keyword", json=KEYWORD_FIELDS).json()["token"]
 
-    urls = [item["url"] for item in client.post(
-        "/rerank",
-        json={"item_url": "u1", "feedback_type": "MORE"},
-        headers={"X-Session-Token": first},
-    ).json()["pool"]]
+    urls = [
+        item["url"]
+        for item in client.post(
+            "/rerank",
+            json={"item_url": "u1", "feedback_type": "MORE"},
+            headers={"X-Session-Token": first},
+        ).json()["pool"]
+    ]
 
     assert db("SELECT COUNT(*) FROM rerank_feedback WHERE query_id = 1")[0][0] == 1
     assert db("SELECT COUNT(*) FROM rerank_feedback WHERE query_id = 2")[0][0] == 0

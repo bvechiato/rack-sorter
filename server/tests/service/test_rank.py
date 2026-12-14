@@ -65,9 +65,7 @@ def test_keyword_mode_keeps_neutral_scores_without_an_upload_anchor(monkeypatch,
     class _FakeDinoModel768:
         def __call__(self, **inputs):
             n = len(inputs["images"])
-            return SimpleNamespace(
-                pooler_output=torch.tensor([[1.0] + [0.0] * 767] * n, dtype=torch.float32)
-            )
+            return SimpleNamespace(pooler_output=torch.tensor([[1.0] + [0.0] * 767] * n, dtype=torch.float32))
 
     monkeypatch.setattr(
         rank,

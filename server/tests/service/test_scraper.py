@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 import service.scraper as scraper
 from dtos import SearchItem
 
@@ -66,11 +68,8 @@ def test_scraper_handles_bad_status(monkeypatch):
     monkeypatch.setattr(scraper, "requests", FakeRequests())
     from fastapi import HTTPException
 
-    try:
+    with pytest.raises(HTTPException):
         scraper.scrape_vinted_pool("q=1")
-        assert False, "should raise"
-    except HTTPException:
-        pass
 
 
 def test_scraper_deduplicates_and_filters_non_vinted_images(monkeypatch):

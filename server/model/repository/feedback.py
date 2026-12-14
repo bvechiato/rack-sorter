@@ -15,7 +15,9 @@ def insert_feedback_for_query(
     concept: str = None,
     aesthetic: str = None,
 ):
-    logger.info("Inserting feedback for query %s, %s, %s, %s, %s", query_id, feedback_type, concept, item_url, aesthetic)
+    logger.info(
+        "Inserting feedback for query %s, %s, %s, %s, %s", query_id, feedback_type, concept, item_url, aesthetic
+    )
     with db_connection() as conn:
         cursor = conn.cursor()
         try:
@@ -30,7 +32,9 @@ def insert_feedback_for_query(
             logger.warning("Could not insert feedback: %s", e)
 
 
-def insert_rerank_feedback(upload_id: int, item_url: str, feedback_type: str, concept: str = None, aesthetic: str = None):
+def insert_rerank_feedback(
+    upload_id: int, item_url: str, feedback_type: str, concept: str = None, aesthetic: str = None
+):
     """Compatibility wrapper for callers that still know only an upload id."""
     try:
         query_id = get_query_by_upload_id(upload_id).id

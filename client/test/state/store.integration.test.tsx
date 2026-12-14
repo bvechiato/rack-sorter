@@ -16,7 +16,7 @@ vi.mock('../../src/api', () => ({
   undoFeedback: vi.fn(),
 }));
 
-(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Api = { state: AppState; actions: ReturnType<typeof useActions> };
 
@@ -45,9 +45,9 @@ describe('StateProvider wiring', () => {
       );
     });
     vi.mocked(fetchLastFeedback).mockResolvedValue(null);
-    vi.mocked(searchKeyword).mockResolvedValue({ pool: [], token: 'rs_session_11' } as any);
-    vi.mocked(fetchInitial).mockResolvedValue({ pool: [], token: 'rs_session_12' } as any);
-    vi.mocked(rerankBatch).mockResolvedValue({ pool: [] } as any);
+    vi.mocked(searchKeyword).mockResolvedValue({ pool: [], token: 'rs_session_11' });
+    vi.mocked(fetchInitial).mockResolvedValue({ pool: [], token: 'rs_session_12' });
+    vi.mocked(rerankBatch).mockResolvedValue({ pool: [], token: 'rs_session_11' });
   });
 
   afterEach(() => {
@@ -104,8 +104,14 @@ describe('StateProvider wiring', () => {
 
     vi.mocked(analyzeFile).mockResolvedValueOnce({
       token: 'rs_upload_7',
-      analysis: { archetype: 'floral', classified_tags: ['floral'] },
-    } as any);
+      analysis: {
+        archetype: 'floral',
+        classified_tags: ['floral'],
+        colour_archetype: '',
+        colour_classified_tags: [],
+        category_archetype: '',
+      },
+    });
     await act(async () => {
       await api.actions.analyzeImage(new File(['x'], 'shirt.jpg', { type: 'image/jpeg' }));
     });

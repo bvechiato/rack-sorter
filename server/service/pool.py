@@ -8,7 +8,6 @@ would be worse than skipping a page.
 
 import logging
 import threading
-from typing import Dict
 
 from model.repository.query import get_query_by_id
 from model.repository.search_items import get_item_urls_for_query, insert_search_items
@@ -26,7 +25,7 @@ MAX_PAGE = 4
 
 # Page state lives in the sessions table so it survives a restart. The lock is
 # still per query and in-process: the app remains single-process (#73).
-_locks: Dict[int, threading.Lock] = {}
+_locks: dict[int, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
@@ -109,9 +108,7 @@ def fetch_more_for_query(query_id: int) -> int:
             return 0
 
         with timed(logger, "fetch_more rank_and_insert", fresh=len(fresh)):
-            processed = process_and_rank_pool(
-                fresh, upload_id=query.upload_id, keyword_mode=query.upload_id is None
-            )
+            processed = process_and_rank_pool(fresh, upload_id=query.upload_id, keyword_mode=query.upload_id is None)
             insert_search_items(query.id, processed)
         set_page_state_for_query_id(query_id, page, skipped)
         logger.info("Fetch-more appended %s items to query %s", len(processed), query.id)

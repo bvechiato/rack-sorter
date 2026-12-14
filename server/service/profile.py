@@ -6,7 +6,6 @@ the same standardised scale the scorer uses (`z = (s - mean) / std`).
 """
 
 import logging
-from typing import Dict, Optional
 
 import numpy as np
 
@@ -24,7 +23,7 @@ TOP_N = 10
 
 # Profile is feedback-independent now (the top-N polygon is gone), so there is no need
 # to replay the fold. We only ensure CLIP vectors exist for legacy rows.
-def build_trait_profile(query_id: int, item_url: Optional[str] = None, upload_id: Optional[int] = None) -> dict:
+def build_trait_profile(query_id: int, item_url: str | None = None, upload_id: int | None = None) -> dict:
     axes = traits.get_trait_axes()
 
     items = get_results_by_query_id(query_id)
@@ -39,7 +38,7 @@ def build_trait_profile(query_id: int, item_url: Optional[str] = None, upload_id
     if anchor_unit is None:
         anchor_unit = np.zeros(CLIP_DIM)
 
-    vectors: Dict[str, np.ndarray] = {}
+    vectors: dict[str, np.ndarray] = {}
     for item in items:
         vector = _unit(item.clip_embedding)
         if vector is not None:
@@ -51,7 +50,7 @@ def build_trait_profile(query_id: int, item_url: Optional[str] = None, upload_id
     for url, vector in vectors.items():
         _assert_same_space(vector, axes[traits.TRAIT_KEYS[0]], url)
 
-    scores: Dict[str, Dict[str, float]] = {}
+    scores: dict[str, dict[str, float]] = {}
     for key, axis in axes.items():
         scores[key] = {url: float(np.dot(vector, axis)) for url, vector in vectors.items()}
 
@@ -59,7 +58,7 @@ def build_trait_profile(query_id: int, item_url: Optional[str] = None, upload_id
     std = {key: float(np.std(list(values.values()))) for key, values in scores.items()}
     anchor_scores = {key: float(np.dot(anchor_unit, axis)) for key, axis in axes.items()}
 
-    item_scores: Optional[Dict[str, float]] = None
+    item_scores: dict[str, float] | None = None
     if item_url and item_url in scores[traits.TRAIT_KEYS[0]]:
         item_scores = {key: scores[key][item_url] for key in axes}
 

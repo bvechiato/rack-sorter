@@ -12,6 +12,10 @@ import * as commands from '../../src/state/commands';
 import { selectSearching, selectUndoPreview } from '../../src/state/search';
 import { appReducer, createInitialState } from '../../src/state/store';
 import type { AppAction, AppState } from '../../src/state/store';
+import type { TraitProfile } from '../../src/state/types';
+import type { components } from '../../src/types/api';
+
+type SessionResponse = components['schemas']['SessionResponse'];
 
 vi.mock('../../src/api', () => ({
   analyzeFile: vi.fn(),
@@ -72,9 +76,9 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   vi.mocked(fetchLastFeedback).mockResolvedValue(null);
-  vi.mocked(fetchInitial).mockResolvedValue({ pool: [], token: QUERY_ID } as any);
-  vi.mocked(searchKeyword).mockResolvedValue({ pool: [], token: QUERY_ID } as any);
-  vi.mocked(rerankBatch).mockResolvedValue({ pool: [] } as any);
+  vi.mocked(fetchInitial).mockResolvedValue({ pool: [], token: QUERY_ID });
+  vi.mocked(searchKeyword).mockResolvedValue({ pool: [], token: QUERY_ID });
+  vi.mocked(rerankBatch).mockResolvedValue({ pool: [], token: QUERY_ID });
 });
 
 describe('analyzeImage command', () => {
@@ -103,7 +107,7 @@ describe('analyzeImage command', () => {
         colour_classified_tags: ['Blue', 'Red'],
         category_archetype: 'Tops',
       },
-    } as any);
+    });
     const h = harness();
 
     const pending = commands.analyzeImage(image())(h.ctx());
@@ -172,7 +176,7 @@ describe('search command', () => {
   });
 
   it('sends the upload token in image mode and stores the session token', async () => {
-    vi.mocked(fetchInitial).mockResolvedValueOnce({ pool: [], token: 'rs_session_9' } as any);
+    vi.mocked(fetchInitial).mockResolvedValueOnce({ pool: [], token: 'rs_session_9' });
     const h = harness(withUpload());
 
     await commands.search()(h.ctx());
@@ -217,9 +221,9 @@ describe('search command', () => {
   });
 
   it('keeps the scraping status until the request settles, including a re-submit', async () => {
-    let resolveFetch: ((value: any) => void) | undefined;
+    let resolveFetch: ((value: SessionResponse) => void) | undefined;
     vi.mocked(fetchInitial).mockReturnValueOnce(
-      new Promise<any>(resolve => {
+      new Promise<SessionResponse>(resolve => {
         resolveFetch = resolve;
       }),
     );
@@ -327,7 +331,7 @@ describe('feedback commands', () => {
       item_url: 'u1',
       feedback_type: 'LESS',
       concept: 'sleeves',
-    } as any);
+    });
     await commands.fetchLastFeedback({ sessionToken: QUERY_ID })(h.ctx());
     expect(fetchLastFeedback).toHaveBeenCalledWith(QUERY_ID);
     expect(selectUndoPreview(h.state.search)).toBe('LESS sleeves');
@@ -337,7 +341,7 @@ describe('feedback commands', () => {
       item_url: 'global',
       feedback_type: 'MORE',
       aesthetic: 'formal',
-    } as any);
+    });
     await commands.fetchLastFeedback({ sessionToken: QUERY_ID })(aesthetic.ctx());
     expect(aesthetic.state.search.undoStage).toBe('hidden');
     expect(selectUndoPreview(aesthetic.state.search)).toBeNull();
@@ -351,7 +355,7 @@ describe('undo command', () => {
     await commands.rerank('u2', 'MORE')(h.ctx());
     expect(h.state.search.feedbacksSinceFetch).toBe(2);
 
-    vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [] } as any);
+    vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [], token: QUERY_ID });
     await commands.confirmUndo()(h.ctx());
 
     expect(undoFeedback).toHaveBeenCalledWith(QUERY_ID);
@@ -365,7 +369,7 @@ describe('undo command', () => {
 
   it('clamps the cadence counter at zero and reopens confirmation on failure', async () => {
     const h = harness(withSession());
-    vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [] } as any);
+    vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [], token: QUERY_ID });
     await commands.confirmUndo()(h.ctx());
     expect(h.state.search.feedbacksSinceFetch).toBe(0);
 
@@ -382,7 +386,7 @@ describe('undo command', () => {
 
   it('undoes by session token in keyword mode', async () => {
     const h = harness(withSession(withKeyword()));
-    vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [] } as any);
+    vi.mocked(undoFeedback).mockResolvedValueOnce({ pool: [], token: QUERY_ID });
 
     await commands.confirmUndo()(h.ctx());
 
@@ -393,7 +397,7 @@ describe('undo command', () => {
 
 describe('trait profile command', () => {
   it('opening the sheet loads the debug radar in the same command', async () => {
-    const profile = { axes: [] } as any;
+    const profile: TraitProfile = { count: 0, mean: {}, std: {}, anchor: {} };
     vi.mocked(fetchTraitProfile).mockResolvedValueOnce(profile);
     const h = harness(withSession());
 
@@ -408,7 +412,7 @@ describe('trait profile command', () => {
   });
 
   it('loads the profile by session token in keyword mode without an upload', async () => {
-    const profile = { axes: [] } as any;
+    const profile: TraitProfile = { count: 0, mean: {}, std: {}, anchor: {} };
     vi.mocked(fetchTraitProfile).mockResolvedValueOnce(profile);
     const h = harness(withSession(withKeyword()));
 
@@ -437,7 +441,7 @@ describe('trait profile command', () => {
   });
 
   it('stamps the preview and profile emitted by applying trait picks', async () => {
-    const profile = { axes: [] } as any;
+    const profile: TraitProfile = { count: 0, mean: {}, std: {}, anchor: {} };
     vi.mocked(fetchTraitProfile).mockResolvedValueOnce(profile);
     const h = harness(withSession());
 

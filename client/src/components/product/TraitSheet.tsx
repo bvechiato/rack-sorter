@@ -115,11 +115,11 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
     try {
       await onApply(picks);
       onClose();
-    } catch (err: any) {
+    } catch (err) {
       // Keep the sheet open so the user can retry; the local picks are unchanged.
       dispatchEdit({
         type: 'APPLY_ERROR',
-        message: err?.message || 'Could not apply those adjustments.',
+        message: (err instanceof Error && err.message) || 'Could not apply those adjustments.',
       });
     }
   };

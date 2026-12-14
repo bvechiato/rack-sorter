@@ -7,19 +7,20 @@ import SearchActionBar from '../../src/components/SearchActionBar';
 // Uploads are single-flight: the picker must be unreachable while analysis runs, or two
 // overlapping /analyze calls collapse into the one client-side session slot.
 
-(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('SearchActionBar', () => {
   let container: HTMLDivElement | undefined;
   let root: Root | undefined;
 
   const render = (analyzing: boolean, mode: SearchMode = 'image') => {
-    if (!root) {
+    if (!root || !container) {
       container = document.createElement('div');
       document.body.appendChild(container);
       root = createRoot(container);
     }
     const activeRoot = root;
+    const activeContainer = container;
     act(() => {
       activeRoot.render(
         <SearchActionBar
@@ -32,10 +33,10 @@ describe('SearchActionBar', () => {
       );
     });
     return {
-      file: container.querySelector('input[type="file"]') as HTMLInputElement | null,
-      keyword: container.querySelector('input[type="text"]') as HTMLInputElement | null,
-      uploadTile: container.querySelector('.upload-zone-btn'),
-      label: container.querySelector('label')?.textContent ?? '',
+      file: activeContainer.querySelector('input[type="file"]') as HTMLInputElement | null,
+      keyword: activeContainer.querySelector('input[type="text"]') as HTMLInputElement | null,
+      uploadTile: activeContainer.querySelector('.upload-zone-btn'),
+      label: activeContainer.querySelector('label')?.textContent ?? '',
     };
   };
 

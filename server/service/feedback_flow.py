@@ -4,7 +4,7 @@ Kept out of the HTTP layer so routers stay thin and the flow is reusable/testabl
 """
 
 import logging
-from typing import Callable
+from collections.abc import Callable
 
 from api.models import FeedbackEvent, FetchInitialResponse
 from model.mapper import to_ItemResponse
@@ -41,9 +41,7 @@ def apply_feedback_and_rerank(
         raise ValueError("feedback must contain at least one event")
 
     for event in events:
-        insert_feedback_for_query(
-            query_id, event.item_url, event.feedback_type, event.concept, event.aesthetic
-        )
+        insert_feedback_for_query(query_id, event.item_url, event.feedback_type, event.concept, event.aesthetic)
     logger.info("Inserted %d feedback event(s) for query %d", len(events), query_id)
 
     if fetch_more and not should_skip_first_fetch(query_id):
@@ -58,9 +56,7 @@ def apply_feedback_and_rerank(
     previous_results = get_results_by_query_id(query_id)
     feedback_history = get_feedback_for_query(query_id)
     processed_items = rerank(previous_results, feedback_history, query_id, upload_id=upload_id)
-    return FetchInitialResponse(
-        pool=to_ItemResponse(_display_for_query(processed_items, query_id)), query_id=query_id
-    )
+    return FetchInitialResponse(pool=to_ItemResponse(_display_for_query(processed_items, query_id)), query_id=query_id)
 
 
 def undo_feedback_and_rerank(query_id: int, upload_id: int | None = None) -> FetchInitialResponse:
@@ -78,6 +74,4 @@ def undo_feedback_and_rerank(query_id: int, upload_id: int | None = None) -> Fet
     previous_results = get_results_by_query_id(query_id)
     feedback_history = get_feedback_for_query(query_id)
     processed_items = rerank(previous_results, feedback_history, query_id, upload_id=upload_id)
-    return FetchInitialResponse(
-        pool=to_ItemResponse(_display_for_query(processed_items, query_id)), query_id=query_id
-    )
+    return FetchInitialResponse(pool=to_ItemResponse(_display_for_query(processed_items, query_id)), query_id=query_id)

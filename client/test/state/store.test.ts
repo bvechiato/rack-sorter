@@ -89,7 +89,10 @@ describe('root store', () => {
 
   it('returns to the last results from setup without re-searching', () => {
     let state = appReducer(createInitialState(), {
-      type: 'SCRAPE_SUCCESS', pool: [{ url: 'u1' } as any], sessionToken: 'rs_session_5', uploadToken: null,
+      type: 'SCRAPE_SUCCESS',
+      pool: [{ title: 'Item 1', url: 'u1', image_url: 'https://example.com/1.jpg', similarity_score: 0.9 }],
+      sessionToken: 'rs_session_5',
+      uploadToken: null,
     });
     expect(state.ui.screen).toBe('results');
 

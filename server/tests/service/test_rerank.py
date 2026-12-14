@@ -201,13 +201,9 @@ def test_trait_feedback_is_skipped_when_the_clip_anchor_is_missing(monkeypatch, 
     monkeypatch.setattr(
         ve,
         "trait_anchor",
-        lambda upload_id, batch: (_ for _ in ()).throw(
-            ValueError("anchor CLIP embedding unavailable for upload 1")
-        ),
+        lambda upload_id, batch: (_ for _ in ()).throw(ValueError("anchor CLIP embedding unavailable for upload 1")),
     )
-    monkeypatch.setattr(
-        ve.traits, "get_trait_axes", lambda: {"sleeves": np.asarray(_one_hot(CLIP_DIM, 0))}
-    )
+    monkeypatch.setattr(ve.traits, "get_trait_axes", lambda: {"sleeves": np.asarray(_one_hot(CLIP_DIM, 0))})
     trait_modifiers = MagicMock()
     monkeypatch.setattr(ve, "apply_trait_modifiers", trait_modifiers)
 

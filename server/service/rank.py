@@ -139,7 +139,7 @@ def _download_images(scraped_items):
     with ThreadPoolExecutor(max_workers=IMAGE_DOWNLOAD_WORKERS) as executor:
         images = list(executor.map(fetch_image_bytes_from_item, items))
     downloaded = []
-    for item, image in zip(items, images):
+    for item, image in zip(items, images, strict=True):
         if image is None:
             logger.warning("Skipping item, image not found")
             continue
@@ -250,9 +250,7 @@ def _run_dino(downloaded, anchor_array):
             return None
 
     with timed(logger, "rank dino normalise", batches=len(features)):
-        normalised = [
-            (batch, features_) for batch, feats in features if (features_ := _normalise(feats)) is not None
-        ]
+        normalised = [(batch, features_) for batch, feats in features if (features_ := _normalise(feats)) is not None]
 
     def _score(batch, feats):
         try:

@@ -26,10 +26,7 @@ def _alembic_config():
 
 def _db_tables(db_path):
     with sqlite3.connect(db_path) as conn:
-        return {
-            row[0]
-            for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-        }
+        return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 
 def test_upgrade_from_empty_db_creates_baseline(tmp_path, monkeypatch):
@@ -38,7 +35,7 @@ def test_upgrade_from_empty_db_creates_baseline(tmp_path, monkeypatch):
 
     command.upgrade(_alembic_config(), "head")
 
-    assert TABLES <= _db_tables(db)
+    assert _db_tables(db) >= TABLES
     assert "alembic_version" in _db_tables(db)
 
 
@@ -50,7 +47,7 @@ def test_stamp_at_base_then_upgrade_to_head(tmp_path, monkeypatch):
     command.stamp(cfg, "base")
     command.upgrade(cfg, "head")
 
-    assert TABLES <= _db_tables(db)
+    assert _db_tables(db) >= TABLES
 
 
 def test_upgrade_is_idempotent(tmp_path, monkeypatch):
@@ -86,7 +83,9 @@ def test_0004_backfills_feedback_with_the_newest_query_per_upload(tmp_path, monk
     with sqlite3.connect(db) as conn:
         conn.execute("INSERT INTO user_uploads (id) VALUES (1), (2)")
         # Upload 1 has two queries; feedback written before 0004 belongs to the newest.
-        conn.execute("INSERT INTO queries (id, upload_id, search_keyword) VALUES (1, 1, 'old'), (2, 1, 'new'), (3, 2, 'other')")
+        conn.execute(
+            "INSERT INTO queries (id, upload_id, search_keyword) VALUES (1, 1, 'old'), (2, 1, 'new'), (3, 2, 'other')"
+        )
         conn.execute(
             """
             INSERT INTO rerank_feedback (upload_id, item_url, feedback_type)
@@ -100,10 +99,7 @@ def test_0004_backfills_feedback_with_the_newest_query_per_upload(tmp_path, monk
         columns = {row[1] for row in conn.execute("PRAGMA table_info(rerank_feedback)")}
         indexes = {row[1] for row in conn.execute("PRAGMA index_list(rerank_feedback)")}
         rows = {
-            item_url: query_id
-            for item_url, query_id in conn.execute(
-                "SELECT item_url, query_id FROM rerank_feedback"
-            )
+            item_url: query_id for item_url, query_id in conn.execute("SELECT item_url, query_id FROM rerank_feedback")
         }
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
 
@@ -162,4 +158,4 @@ def test_app_startup_applies_migrations(tmp_path, monkeypatch):
 
     asyncio.run(_enter_lifespan())
 
-    assert TABLES <= _db_tables(db)
+    assert _db_tables(db) >= TABLES
