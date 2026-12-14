@@ -50,6 +50,9 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Dead code check (vulture)
+        run: python -m vulture
+
       - name: Set up Node (for OpenAPI type check)
         uses: actions/setup-node@v7
         with:
@@ -94,6 +97,9 @@ jobs:
 
       - name: Lint (eslint)
         run: npm run lint
+
+      - name: Dead code check (knip)
+        run: npm run knip
 
       - name: Unit + component tests (vitest)
         run: npm test

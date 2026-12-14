@@ -134,7 +134,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
   return { analysis, filters, search, ui };
 }
 
-export interface Store {
+interface Store {
   state: AppState;
   dispatch: (action: AppAction) => void;
   /** Run an async command with the state visible when it is dispatched; events come back via dispatch. */

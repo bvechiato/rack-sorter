@@ -45,7 +45,7 @@ export interface CapturedRequest {
   rawBody: string | null;
 }
 
-export type RouteHandler = (route: Route, request: CapturedRequest) => void | Promise<void>;
+type RouteHandler = (route: Route, request: CapturedRequest) => void | Promise<void>;
 
 interface RouteSpec {
   method: string;
@@ -69,7 +69,7 @@ function json(route: Route, body: unknown, status = 200): Promise<void> {
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-export interface MockOverrides {
+interface MockOverrides {
   analyze?: RouteHandler;
   fetchInitial?: RouteHandler;
   searchKeyword?: RouteHandler;

@@ -143,38 +143,3 @@ def update_item_clip_embedding(item_url: str, clip_embedding: list | np.ndarray 
 
     if updated == 0:
         raise ValueError(f"No item found for URL: {item_url}")
-
-
-def update_item_embedding(item_url: str, embedding: list | np.ndarray):
-    """Update the `embedding` BLOB for an item identified by `url`.
-    Also updates the JSON `blob_data` to include the embedding list if present.
-    """
-    emb_blob = None
-    try:
-        arr = np.asarray(embedding, dtype=np.float32)
-        emb_blob = arr.tobytes()
-    except Exception:
-        emb_blob = None
-
-    with db_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT blob_data FROM search_items WHERE url = ?", (item_url,))
-        row = cursor.fetchone()
-        if not row:
-            raise ValueError(f"No item found for URL: {item_url}")
-
-        try:
-            data = json.loads(row[0])
-        except Exception:
-            data = {}
-
-        data["embedding"] = list(np.asarray(embedding).tolist()) if embedding is not None else None
-
-        cursor.execute(
-            """
-            UPDATE search_items
-            SET embedding = ?, blob_data = ?
-            WHERE url = ?
-            """,
-            (emb_blob, json.dumps(data, ensure_ascii=False), item_url),
-        )

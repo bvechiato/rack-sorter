@@ -5,3 +5,8 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "B", "SIM", "UP"]
 ignore = ["E501"]
+
+[tool.vulture]
+min_confidence = 60
+paths = ["api", "model", "service", "config.py", "dtos.py", "main.py", "vulture_whitelist.py"]
+exclude = ["migrations/", "tests/", ".venv/"]
