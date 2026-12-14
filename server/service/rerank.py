@@ -1,6 +1,7 @@
 """Rerank orchestration: blends DINO visual feedback with trait-axis steering."""
 
 import logging
+from collections.abc import Collection
 
 from dtos import RerankFeedback, SearchItem
 from service import traits
@@ -22,7 +23,7 @@ CLIP_DIM = CLIP_DIM
 
 
 def rerank(
-    previous_results: set[SearchItem],
+    previous_results: Collection[SearchItem],
     feedback_history: list[RerankFeedback],
     query_id: int,
     upload_id: int | None = None,

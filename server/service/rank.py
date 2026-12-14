@@ -175,11 +175,10 @@ def _forward_onnx(inputs, session=None):
         pixel = inputs["pixel_values"] if "pixel_values" in keys else inputs[keys[0]]
     else:
         pixel = inputs
-    if isinstance(pixel, torch.Tensor):
-        pixel = pixel.detach().cpu().numpy()
-    pixel = np.ascontiguousarray(np.asarray(pixel, dtype=np.float32))
+    pixel_arr = pixel.detach().cpu().numpy() if isinstance(pixel, torch.Tensor) else pixel
+    pixel_arr = np.ascontiguousarray(np.asarray(pixel_arr, dtype=np.float32))
     input_name = sess.get_inputs()[0].name
-    outputs = sess.run([_pooler_output_name(sess)], {input_name: pixel})
+    outputs = sess.run([_pooler_output_name(sess)], {input_name: pixel_arr})
     out = np.ascontiguousarray(np.asarray(outputs[0], dtype=np.float32))
     return torch.from_numpy(out.copy())
 
@@ -302,11 +301,14 @@ def process_and_rank_pool(
     if keyword_mode:
         anchor_array = np.zeros((1, DINO_DIM), dtype=float)
     else:
+        if upload_id is None:
+            raise ValueError("upload_id is required when keyword_mode is False")
         with timed(logger, "rank anchor", upload_id=upload_id):
             anchor_array = _anchor_array(upload_id)
 
-    with timed(logger, "rank image_downloads", items=len(scraped_items)):
-        downloaded = _download_images(scraped_items)
+    items = list(scraped_items)
+    with timed(logger, "rank image_downloads", items=len(items)):
+        downloaded = _download_images(items)
     if not downloaded:
         return []
 
@@ -346,7 +348,7 @@ def get_image_scraper():
     return scraper
 
 
-def fetch_image_bytes_from_item(item: SearchItem) -> bytes:
+def fetch_image_bytes_from_item(item: SearchItem) -> bytes | None:
     """Fetches image bytes from a given item using cloudscraper."""
     image_url = item.image_url
     if not image_url:
@@ -360,7 +362,7 @@ def fetch_image_bytes_from_item(item: SearchItem) -> bytes:
     return response.content
 
 
-def fetch_image_bytes_from_url(url: str) -> bytes:
+def fetch_image_bytes_from_url(url: str) -> bytes | None:
     """Fetches image bytes from a given item using cloudscraper."""
     response = get_image_scraper().get(url, timeout=3)
     if response.status_code != 200:

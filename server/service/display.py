@@ -19,6 +19,8 @@ def is_native_query(query_params: str | None) -> bool:
 def _vinted_score(item: SearchItem) -> float:
     """Vinted's ordinal score, used only to pick the first visible window."""
     value = getattr(item, "data", {}).get("vinted_search_score")
+    if value is None:
+        return float("-inf")
     try:
         return float(value)
     except (TypeError, ValueError):

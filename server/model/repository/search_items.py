@@ -93,6 +93,8 @@ def insert_search_items(query_id, items: Iterable[SearchItem | dict]):
     """
     item_data = []
     for i in items:
+        title: str | None
+        url: str | None
         if isinstance(i, SearchItem):
             blob = i.to_json()
             title = i.title

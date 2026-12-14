@@ -97,7 +97,7 @@ def extract_tags_from_image(image_bytes: bytes) -> dict:
     }
 
 
-def _image_features(image: Image) -> np.ndarray:
+def _image_features(image: Image.Image) -> np.ndarray:
     """Normalised FashionCLIP image vector for a PIL image."""
     proc = get_clip_processor()
     mdl = get_clip_model()
@@ -108,7 +108,7 @@ def _image_features(image: Image) -> np.ndarray:
     return features.squeeze().numpy()
 
 
-def _candidate_probabilities(image: Image, candidate_tags: list[str]) -> np.ndarray:
+def _candidate_probabilities(image: Image.Image, candidate_tags: list[str]) -> np.ndarray:
     """Softmax over cached text vectors and one image pass, including CLIP's logit scale."""
     text_features = get_text_embeddings(candidate_tags)
     image_features = _image_features(image).reshape(1, -1)
@@ -117,7 +117,7 @@ def _candidate_probabilities(image: Image, candidate_tags: list[str]) -> np.ndar
     return torch.softmax(torch.from_numpy(logits), dim=-1).numpy()[0]
 
 
-def zero_shot_classification(image: Image, candidate_tags: list[str], limit: int = 5) -> dict:
+def zero_shot_classification(image: Image.Image, candidate_tags: list[str], limit: int = 5) -> dict:
     # Duplicate labels would get identical scores and survive into the top N twice.
     candidate_tags = list(dict.fromkeys(candidate_tags))
     probs = _candidate_probabilities(image, candidate_tags)
