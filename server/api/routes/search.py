@@ -1,8 +1,9 @@
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 
+from api.limits import limit_light, limit_rerank, limit_rerank_batch, limit_search
 from api.models import (
     BatchRerankRequest,
     FeedbackEvent,
@@ -62,7 +63,7 @@ def _resolve_session(session_token: Optional[str]) -> tuple[int, Optional[int]]:
     return query.id, query.upload_id
 
 
-@router.post("/fetch_initial")
+@router.post("/fetch_initial", dependencies=[Depends(limit_search)])
 async def fetch_initial(
     bg_tasks: BackgroundTasks,
     request: FetchInitialRequest,
@@ -84,7 +85,7 @@ async def fetch_initial(
     return SessionResponse(pool=to_ItemResponse(visible), token=x_session_token)
 
 
-@router.post("/search_keyword")
+@router.post("/search_keyword", dependencies=[Depends(limit_search)])
 async def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchRequest) -> SessionResponse:
     """Keyword-only search: no upload exists, so ranking uses pool-mean anchors."""
     processed_items, query_params = build_ranked_pool(request, keyword_mode=True)
@@ -98,7 +99,7 @@ async def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchReques
     return SessionResponse(pool=to_ItemResponse(visible), token=token)
 
 
-@router.post("/rerank")
+@router.post("/rerank", dependencies=[Depends(limit_rerank)])
 async def rerank_pool(
     request: RerankRequest,
     bg_tasks: BackgroundTasks,
@@ -132,7 +133,7 @@ async def rerank_pool(
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}")
 
 
-@router.post("/rerank_batch")
+@router.post("/rerank_batch", dependencies=[Depends(limit_rerank_batch)])
 async def rerank_batch(
     request: BatchRerankRequest,
     bg_tasks: BackgroundTasks,
@@ -153,7 +154,7 @@ async def rerank_batch(
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}")
 
 
-@router.get("/trait-profile")
+@router.get("/trait-profile", dependencies=[Depends(limit_light)])
 async def trait_profile(
     item_url: Optional[str] = Query(default=None),
     x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
@@ -168,7 +169,7 @@ async def trait_profile(
         raise HTTPException(status_code=500, detail=f"Trait profile failed: {str(e)}")
 
 
-@router.post("/undo_feedback")
+@router.post("/undo_feedback", dependencies=[Depends(limit_light)])
 async def undo_feedback(
     request: UndoFeedbackRequest,
     x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
@@ -185,7 +186,7 @@ async def undo_feedback(
         raise HTTPException(status_code=500, detail=f"Undo failed: {str(e)}")
 
 
-@router.get("/feedback/last")
+@router.get("/feedback/last", dependencies=[Depends(limit_light)])
 async def last_feedback(x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token")):
     """Return the most recent feedback event for a session (undo preview), or 404."""
     session_id, _upload_id = _resolve_session(x_session_token)

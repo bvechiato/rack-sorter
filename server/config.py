@@ -48,6 +48,19 @@ DINO_BATCH_SIZE = _env_positive_int("RS_DINO_BATCH_SIZE", 16)
 # Minimum gap between outbound Vinted API/scrape calls, across all users and endpoints.
 # 0 disables the spacer (tests set this). Image-CDN downloads are not gated.
 VINTED_MIN_INTERVAL_SECONDS = _env_nonnegative_float("RS_VINTED_MIN_INTERVAL_SECONDS", 2.0)
+# Inbound limits per minute (#74). A fetch-more rerank shares the search bucket.
+# Defaults come from local measurements: one search costs ~20s of saturated CPU.
+LIMIT_ANALYZE_IP_PER_MIN = _env_positive_int("RS_LIMIT_ANALYZE_IP_PER_MIN", 10)
+LIMIT_ANALYZE_TOKEN_PER_MIN = _env_positive_int("RS_LIMIT_ANALYZE_TOKEN_PER_MIN", 10)
+LIMIT_SEARCH_IP_PER_MIN = _env_positive_int("RS_LIMIT_SEARCH_IP_PER_MIN", 2)
+LIMIT_SEARCH_TOKEN_PER_MIN = _env_positive_int("RS_LIMIT_SEARCH_TOKEN_PER_MIN", 2)
+LIMIT_RERANK_IP_PER_MIN = _env_positive_int("RS_LIMIT_RERANK_IP_PER_MIN", 15)
+LIMIT_RERANK_TOKEN_PER_MIN = _env_positive_int("RS_LIMIT_RERANK_TOKEN_PER_MIN", 15)
+LIMIT_HEAVY_GLOBAL_PER_MIN = _env_positive_int("RS_LIMIT_HEAVY_GLOBAL_PER_MIN", 3)
+LIMIT_LIGHT_GLOBAL_PER_MIN = _env_positive_int("RS_LIMIT_LIGHT_GLOBAL_PER_MIN", 60)
+# Only enable when a trusted proxy overwrites X-Forwarded-For; otherwise clients
+# can spoof it and bypass the per-IP bucket.
+TRUST_PROXY_HEADERS = os.getenv("RS_TRUST_PROXY_HEADERS", "0").lower() in ("1", "true", "yes")
 # Server-side cap for POST /analyze, matching the client's 10 MB guard.
 MAX_UPLOAD_BYTES = _env_positive_int("RS_MAX_UPLOAD_BYTES", 10 * 1024 * 1024)
 CORS_ORIGINS = os.getenv("RS_CORS_ORIGINS", "*")
