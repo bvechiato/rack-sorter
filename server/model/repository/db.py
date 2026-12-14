@@ -4,7 +4,6 @@ Centralising the connection here keeps the ``PRAGMA``/``row_factory`` setup in o
 place and avoids leaked connections when a repository forgets to ``close()``.
 """
 
-import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -12,27 +11,18 @@ from contextlib import contextmanager
 from . import constants
 
 _wal_lock = threading.Lock()
-_wal_enabled_dbs: set[tuple[str, int | None, int | None]] = set()
 
 
-def _wal_cache_key(db_path: str) -> tuple[str, int | None, int | None]:
-    try:
-        st = os.stat(db_path)
-        return (db_path, st.st_dev, st.st_ino)
-    except OSError:
-        return (db_path, None, None)
-
-
-def _ensure_wal(conn: sqlite3.Connection, db_path: str) -> None:
-    """Enable SQLite WAL mode once per database file so concurrent traffic doesn't re-run PRAGMA."""
-    key = _wal_cache_key(db_path)
-    if key in _wal_enabled_dbs:
+def _ensure_wal(conn: sqlite3.Connection) -> None:
+    """Enable SQLite WAL mode when not already active, avoiding write locks on steady-state traffic."""
+    mode = conn.execute("PRAGMA journal_mode").fetchone()
+    if mode and str(mode[0]).lower() == "wal":
         return
     with _wal_lock:
-        if key in _wal_enabled_dbs:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()
+        if mode and str(mode[0]).lower() == "wal":
             return
         conn.execute("PRAGMA journal_mode=WAL")
-        _wal_enabled_dbs.add(key)
 
 
 @contextmanager
@@ -45,7 +35,7 @@ def db_connection():
         conn.execute("PRAGMA busy_timeout=15000")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")
-        _ensure_wal(conn, db_path)
+        _ensure_wal(conn)
         yield conn
         conn.commit()
     except Exception:
