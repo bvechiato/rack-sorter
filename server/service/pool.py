@@ -8,7 +8,9 @@ would be worse than skipping a page.
 
 import logging
 import threading
+from collections.abc import Collection
 
+from dtos import SearchItem
 from model.repository.query import get_query_by_id
 from model.repository.search_items import get_item_urls_for_query, insert_search_items
 from model.repository.session import get_page_state_by_query_id, set_page_state_for_query_id
@@ -77,6 +79,7 @@ def fetch_more_for_query(query_id: int) -> int:
         params = f"{query.query_params}&page={page}"
         # The stored params identify the seed source: native image search or the
         # deprecated keyword scraper. Neither path changes the page cursor or merge.
+        scraped: Collection[SearchItem]
         if "search_by_image_id=" in query.query_params:
             native_page = fetch_image_search_page(params)
             if native_page.total_pages is not None and page > native_page.total_pages:

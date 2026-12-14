@@ -12,8 +12,8 @@ def insert_feedback_for_query(
     query_id: int,
     item_url: str,
     feedback_type: str,
-    concept: str = None,
-    aesthetic: str = None,
+    concept: str | None = None,
+    aesthetic: str | None = None,
 ):
     logger.info(
         "Inserting feedback for query %s, %s, %s, %s, %s", query_id, feedback_type, concept, item_url, aesthetic
@@ -33,7 +33,11 @@ def insert_feedback_for_query(
 
 
 def insert_rerank_feedback(
-    upload_id: int, item_url: str, feedback_type: str, concept: str = None, aesthetic: str = None
+    upload_id: int,
+    item_url: str,
+    feedback_type: str,
+    concept: str | None = None,
+    aesthetic: str | None = None,
 ):
     """Compatibility wrapper for callers that still know only an upload id."""
     try:

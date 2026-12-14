@@ -50,6 +50,9 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Typecheck (mypy)
+        run: python -m mypy .
+
       - name: Run tests & verify E2E flow generation
         run: |
           python -m pytest tests -q --emit-flows /tmp/e2e-flows

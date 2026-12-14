@@ -37,12 +37,18 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _get_session(session_token: str | None) -> SessionDTO:
-    """Resolve the only credential the API accepts. No client ids are trusted."""
+def _require_token(session_token: str | None) -> str:
+    """Validate that a session token header was provided and narrow its type."""
     if not session_token:
         raise HTTPException(status_code=401, detail="session token is required")
+    return session_token
+
+
+def _get_session(session_token: str | None) -> SessionDTO:
+    """Resolve the only credential the API accepts. No client ids are trusted."""
+    token = _require_token(session_token)
     try:
-        return get_session_by_token_hash(hash_token(session_token))
+        return get_session_by_token_hash(hash_token(token))
     except UnknownTokenError:
         raise HTTPException(status_code=401, detail="invalid or revoked session token") from None
 
@@ -69,7 +75,8 @@ async def fetch_initial(
     request: FetchInitialRequest,
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ) -> SessionResponse:
-    session = _get_session(x_session_token)
+    token = _require_token(x_session_token)
+    session = _get_session(token)
     if session.upload_id is None:
         raise HTTPException(status_code=401, detail="session has no upload")
 
@@ -80,7 +87,7 @@ async def fetch_initial(
     bg_tasks.add_task(backfill_clip_for_query, query_id)
     reset_page_cursor(query_id)
     visible = display_items(processed_items, query_params, order_by_vinted=True)
-    return SessionResponse(pool=to_ItemResponse(visible), token=x_session_token)
+    return SessionResponse(pool=to_ItemResponse(visible), token=token)
 
 
 @router.post("/search_keyword", dependencies=[Depends(limit_search)])
@@ -103,7 +110,8 @@ async def rerank_pool(
     bg_tasks: BackgroundTasks,
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
-    session_id, upload_id = _resolve_session(x_session_token)
+    token = _require_token(x_session_token)
+    session_id, upload_id = _resolve_session(token)
     logger.info(
         "Received rerank request: TYPE=%s ON=%s %s Query=%s Upload=%s",
         request.feedback_type,
@@ -126,7 +134,7 @@ async def rerank_pool(
             upload_id=upload_id,
             schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
         )
-        return SessionResponse(pool=result.pool, token=x_session_token)
+        return SessionResponse(pool=result.pool, token=token)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
@@ -137,7 +145,8 @@ async def rerank_batch(
     bg_tasks: BackgroundTasks,
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
-    session_id, upload_id = _resolve_session(x_session_token)
+    token = _require_token(x_session_token)
+    session_id, upload_id = _resolve_session(token)
     logger.info("Received batch rerank: %d event(s) for query %s", len(request.feedback), session_id)
     try:
         result = apply_feedback_and_rerank(
@@ -147,7 +156,7 @@ async def rerank_batch(
             upload_id=upload_id,
             schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
         )
-        return SessionResponse(pool=result.pool, token=x_session_token)
+        return SessionResponse(pool=result.pool, token=token)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
@@ -171,11 +180,12 @@ async def undo_feedback(
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ):
     """Remove the last feedback event for a session and re-rank without fetching."""
-    session_id, upload_id = _resolve_session(x_session_token)
+    token = _require_token(x_session_token)
+    session_id, upload_id = _resolve_session(token)
     logger.info("Received undo feedback for query %s", session_id)
     try:
         result = undo_feedback_and_rerank(session_id, upload_id=upload_id)
-        return SessionResponse(pool=result.pool, token=x_session_token)
+        return SessionResponse(pool=result.pool, token=token)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except Exception as e:

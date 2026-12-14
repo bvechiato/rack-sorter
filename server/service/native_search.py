@@ -48,7 +48,7 @@ class NativePage:
 
 def _guest_session() -> requests.Session:
     """Mint anonymous cookies with a homepage GET; the upload and catalog need them."""
-    session = requests.Session()
+    session: requests.Session = requests.Session()
     throttle()
     response = session.get(f"{VINTED_HOST}/", impersonate=IMPERSONATE, timeout=TIMEOUT)
     if response.status_code != 200:
