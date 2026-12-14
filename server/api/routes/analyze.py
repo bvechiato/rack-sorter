@@ -6,8 +6,8 @@ from api.limits import limit_analyze
 from api.models import AnalyseAnchorImageResponse, AnalyseResponse
 from api.tokens import hash_token, new_token
 from api.validation import read_validated_image
-from model.repository.session import create_session
 from service.analysis_flow import analyze_upload
+from service.session import create_session
 
 router = APIRouter()
 

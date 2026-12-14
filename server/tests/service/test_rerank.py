@@ -6,6 +6,7 @@ import pytest
 
 import service.anchors as anchors
 import service.rerank as ve
+import service.scoring as scoring
 from dtos import RerankFeedback, SearchItem
 from service.clip_vectors import CLIP_DIM
 from service.scoring import DINO_DIM
@@ -33,7 +34,7 @@ def test_build_intent_vector_with_feedback(monkeypatch):
             return SearchItem(title="pos", url=url, embedding=[1.0, 1.0, 1.0, 1.0])
         return SearchItem(title="neg", url=url, embedding=[-1.0, -1.0, -1.0, -1.0])
 
-    monkeypatch.setattr(ve, "get_item_by_url", fake_get_item_by_url)
+    monkeypatch.setattr(scoring, "get_item_by_url", fake_get_item_by_url)
 
     feedback_history = [
         RerankFeedback(item_url="u_pos", feedback_type="MORE"),
@@ -69,7 +70,7 @@ def test_rerank_with_feedback_history(monkeypatch):
             return SearchItem(title="a", url=url, embedding=_one_hot(DINO_DIM, 0))
         return SearchItem(title="b", url=url, embedding=_one_hot(DINO_DIM, 1))
 
-    monkeypatch.setattr(ve, "get_item_by_url", fake_get_item_by_url)
+    monkeypatch.setattr(scoring, "get_item_by_url", fake_get_item_by_url)
     monkeypatch.setattr(ve, "visual_anchor", lambda upload_id, batch: np.asarray([_one_hot(DINO_DIM, 0)]))
 
     reranked = ve.rerank(items, [RerankFeedback(item_url="u1", feedback_type="MORE")], query_id=7, upload_id=1)
@@ -110,7 +111,7 @@ def test_keyword_more_less_intent_is_built_from_the_pool_mean(monkeypatch):
     ]
     by_url = {item.url: item for item in items}
     monkeypatch.setattr(
-        ve,
+        scoring,
         "get_item_by_url",
         lambda url: SearchItem(title=url, url=url, embedding=by_url[url].embedding),
     )

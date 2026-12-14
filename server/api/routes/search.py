@@ -3,9 +3,9 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 
 from api.limits import limit_light, limit_rerank, limit_rerank_batch, limit_search
+from api.mapper import to_ItemResponse
 from api.models import (
     BatchRerankRequest,
-    FeedbackEvent,
     FetchInitialRequest,
     KeywordSearchRequest,
     RerankRequest,
@@ -14,23 +14,21 @@ from api.models import (
     UndoFeedbackRequest,
 )
 from api.tokens import hash_token, new_token
-from dtos import SessionDTO
-from model.mapper import to_ItemResponse
-from model.repository.feedback import get_last_feedback_for_query
-from model.repository.query import get_query_by_id
-from model.repository.session import (
-    UnknownTokenError,
-    attach_query,
-    create_session,
-    get_session_by_token_hash,
-)
+from dtos import RerankFeedback, SessionDTO
 from service.background_clip import backfill_clip_for_query
 from service.display import display_items
 from service.eval_db import save_query_to_db
-from service.feedback_flow import apply_feedback_and_rerank, undo_feedback_and_rerank
+from service.feedback_flow import apply_feedback_and_rerank, get_last_feedback, undo_feedback_and_rerank
 from service.pool import reset_page_cursor
 from service.profile import build_trait_profile
 from service.seed_flow import build_ranked_pool
+from service.session import (
+    UnknownTokenError,
+    attach_query,
+    create_session,
+    get_query_by_id,
+    get_session_by_token_hash,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +122,7 @@ async def rerank_pool(
         result = apply_feedback_and_rerank(
             session_id,
             [
-                FeedbackEvent(
+                RerankFeedback(
                     item_url=request.item_url,
                     feedback_type=request.feedback_type,
                     concept=request.concept,
@@ -149,9 +147,18 @@ async def rerank_batch(
     session_id, upload_id = _resolve_session(token)
     logger.info("Received batch rerank: %d event(s) for query %s", len(request.feedback), session_id)
     try:
+        events = [
+            RerankFeedback(
+                item_url=event.item_url,
+                feedback_type=event.feedback_type,
+                concept=event.concept,
+                aesthetic=event.aesthetic,
+            )
+            for event in request.feedback
+        ]
         result = apply_feedback_and_rerank(
             session_id,
-            request.feedback,
+            events,
             request.fetch_more,
             upload_id=upload_id,
             schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
@@ -196,7 +203,7 @@ async def undo_feedback(
 async def last_feedback(x_session_token: str | None = Header(default=None, alias="X-Session-Token")):
     """Return the most recent feedback event for a session (undo preview), or 404."""
     session_id, _upload_id = _resolve_session(x_session_token)
-    fb = get_last_feedback_for_query(session_id)
+    fb = get_last_feedback(session_id)
     if fb is None:
         raise HTTPException(status_code=404, detail="no feedback to undo")
     return {
