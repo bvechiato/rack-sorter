@@ -132,7 +132,7 @@ async def rerank_pool(
             upload_id=upload_id,
             schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
         )
-        return SessionResponse(pool=result.pool, token=token)
+        return SessionResponse(pool=to_ItemResponse(result.pool), token=token)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
@@ -163,7 +163,7 @@ async def rerank_batch(
             upload_id=upload_id,
             schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
         )
-        return SessionResponse(pool=result.pool, token=token)
+        return SessionResponse(pool=to_ItemResponse(result.pool), token=token)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
@@ -192,7 +192,7 @@ async def undo_feedback(
     logger.info("Received undo feedback for query %s", session_id)
     try:
         result = undo_feedback_and_rerank(session_id, upload_id=upload_id)
-        return SessionResponse(pool=result.pool, token=token)
+        return SessionResponse(pool=to_ItemResponse(result.pool), token=token)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except Exception as e:
