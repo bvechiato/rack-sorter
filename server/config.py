@@ -33,6 +33,17 @@ def _env_positive_int(name: str, default: int) -> int:
     return value
 
 
+def _env_nonnegative_int(name: str, default: int) -> int:
+    raw = os.getenv(name, str(default)).strip() or str(default)
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer >= 0, got {raw!r}") from exc
+    if value < 0:
+        raise ValueError(f"{name} must be an integer >= 0, got {value}")
+    return value
+
+
 def _env_nonnegative_float(name: str, default: float) -> float:
     raw = os.getenv(name, str(default)).strip() or str(default)
     try:
@@ -71,3 +82,6 @@ WARM_MODELS = os.getenv("RS_WARM_MODELS", "0").lower() in ("1", "true", "yes")
 # prod stores embeddings in the DB and never writes the image file. Opt in locally with
 # RS_SAVE_UPLOAD_IMAGES=1.
 SAVE_UPLOAD_IMAGES = os.getenv("RS_SAVE_UPLOAD_IMAGES", "0").lower() in ("1", "true", "yes")
+# Delete expired SQLite rows on startup to bound disk usage on a single machine (#73).
+# 0 disables pruning.
+RETENTION_DAYS = _env_nonnegative_int("RS_RETENTION_DAYS", 14)

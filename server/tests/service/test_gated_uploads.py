@@ -35,7 +35,6 @@ def _fresh_db(tmp_path, monkeypatch):
     db = tmp_path / "app.db"
     monkeypatch.setattr(config, "DB_PATH", str(db))
     monkeypatch.setattr(repo_constants, "DB", str(db))
-    monkeypatch.setattr(eval_db, "DB", str(db))
     command.upgrade(Config(str(ALEMBIC_INI)), "head")
     return db
 

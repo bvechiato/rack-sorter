@@ -147,8 +147,12 @@ def test_0005_creates_sessions_without_backfilling_legacy_rows(tmp_path, monkeyp
 
 
 def test_app_startup_applies_migrations(tmp_path, monkeypatch):
+    from model.repository import constants as repo_constants
+
     db = tmp_path / "app.db"
     monkeypatch.setattr(config, "DB_PATH", str(db))
+    monkeypatch.setattr(repo_constants, "DB", str(db))
+    monkeypatch.setattr(repo_constants, "UPLOADS_PATH", str(tmp_path / "uploads"))
 
     import main
 
