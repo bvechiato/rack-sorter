@@ -31,6 +31,7 @@ ALLOWED_LAYER_DEPS: dict[str, set[str]] = {
     "model": {"config", "dtos"},
     "dtos": {"config"},
     "config": set(),
+    "vulture_whitelist": set(),
 }
 
 

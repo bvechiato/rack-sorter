@@ -63,7 +63,7 @@ import type { components } from '../types/api';
 /** Fixed trait vocabulary, derived from the server contract (RerankRequest.concept). */
 export type Trait = NonNullable<components['schemas']['RerankRequest']['concept']>;
 
-export interface TraitOption {
+interface TraitOption {
   key: Trait;
   label: string;
   /** Axes whose reliability is still being evaluated; rendered with a hint. */
@@ -76,20 +76,4 @@ export const TRAITS: TraitOption[] = [
   { key: 'length', label: 'Length' },
   { key: 'pattern', label: 'Pattern' },
   { key: 'fit', label: 'Fit' },
-];
-
-/**
- * Free-text aesthetic phrases the user can steer toward ("formal", "minimalist").
- * The axis is user-supplied CLIP text, so the list is open vocabulary: any phrase
- * CLIP understands works. Used by the Tune sheet's aesthetic section.
- */
-export const AESTHETIC_PRESETS: string[] = [
-  'formal',
-  'casual',
-  'minimal',
-  'ornate',
-  'boho',
-  'streetwear',
-  'vintage',
-  'relaxed',
 ];

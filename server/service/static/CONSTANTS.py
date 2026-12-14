@@ -139,23 +139,3 @@ CATEGORY_HIERARCHY = {
     "shoes, boots, sandals": ["Shoes"],
     "bag, purse, wallet": ["Bags"],
 }
-
-VINTED_WOMENS_SIZE_MAP = {
-    "XXXS / UK 0": "1226",
-    "XXS / UK 2": "102",
-    "XS / UK 4-6": "2",
-    "S / UK 8-10": "3",
-    "M / UK 12-14": "4",
-    "L / UK 16-18": "5",
-    "XL / UK 20-22": "6",
-    "XXL / UK 24-26": "7",
-    "XXXL / UK 28-30": "310",
-    "4XL / UK 32-34": "311",
-    "5XL / UK 36-38": "312",
-    "6XL / UK 40-42": "1227",
-    "7XL / UK 44-46": "1228",
-    "8XL / UK 48-50": "1229",
-    "9XL / UK 52": "1230",
-    "One size": "90",
-    "Other": "97",
-}

@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
 /** Committed tiny deterministic 1x1 PNG; real FileReader; no network. */
-export const ANCHOR_IMAGE_PATH = join(process.cwd(), 'test', 'e2e', 'fixtures', 'anchor.png');
+const ANCHOR_IMAGE_PATH = join(process.cwd(), 'test', 'e2e', 'fixtures', 'anchor.png');
 
 export const FILE_INPUT = 'input[type="file"]';
-export const UPLOAD_TILE = '.upload-c3';
+const UPLOAD_TILE = '.upload-c3';
 
-export function anchorPngBuffer(): Buffer {
+function anchorPngBuffer(): Buffer {
   return readFileSync(ANCHOR_IMAGE_PATH);
 }
 
@@ -31,7 +31,7 @@ export async function dropAnchorImage(page: Page, selector: string = UPLOAD_TILE
   await dropFile(page, selector, { name: 'anchor.png', mimeType: 'image/png', buffer: anchorPngBuffer() });
 }
 
-export async function dropFile(
+async function dropFile(
   page: Page,
   selector: string,
   file: { name: string; mimeType: string; buffer: Buffer },

@@ -14,3 +14,8 @@ check_untyped_defs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 exclude = ["migrations/", "tests/", "\\.venv/"]
+
+[tool.vulture]
+min_confidence = 60
+paths = ["api", "model", "service", "config.py", "dtos.py", "main.py", "vulture_whitelist.py"]
+exclude = ["migrations/", "tests/", ".venv/"]

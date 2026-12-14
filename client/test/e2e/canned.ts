@@ -4,13 +4,13 @@ import type { components } from '../../src/types/api';
  * Deterministic canned data for the mocked app API (Step 3).
  * Shapes match the generated contract in `client/src/types/api.d.ts`.
  */
-export type ItemResponse = components['schemas']['ItemResponse'];
-export type AnalyseAnchorImageResponse = components['schemas']['AnalyseAnchorImageResponse'];
-export type SessionResponse = components['schemas']['SessionResponse'];
-export type TraitProfileResponse = components['schemas']['TraitProfileResponse'];
+type ItemResponse = components['schemas']['ItemResponse'];
+type AnalyseAnchorImageResponse = components['schemas']['AnalyseAnchorImageResponse'];
+type SessionResponse = components['schemas']['SessionResponse'];
+type TraitProfileResponse = components['schemas']['TraitProfileResponse'];
 
 /** Self-contained image; no external network. (Real `FileReader` test image is Step 4.) */
-export const PIXEL_DATA_URI =
+const PIXEL_DATA_URI =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#000"/></svg>');
 
@@ -18,7 +18,7 @@ export const UPLOAD_TOKEN = 'rs_upload_101';
 export const SESSION_TOKEN = 'rs_session_9001';
 
 /** Canned `POST /analyze` analysis. */
-export const CANNED_ANALYSIS: AnalyseAnchorImageResponse['analysis'] = {
+const CANNED_ANALYSIS: AnalyseAnchorImageResponse['analysis'] = {
   archetype: 'striped tee',
   classified_tags: ['striped tee', 'striped', 'tee', 'short sleeve', 'cotton'],
   colour_archetype: 'Blue',
@@ -50,7 +50,7 @@ export const CANNED_POOL: ItemResponse[] = [
 ];
 
 /** Deterministic rerank output: same items, reversed order. */
-export const CANNED_RERANKED_POOL: ItemResponse[] = [...CANNED_POOL].reverse();
+const CANNED_RERANKED_POOL: ItemResponse[] = [...CANNED_POOL].reverse();
 
 export function cannedPoolResponse(sessionToken: string = SESSION_TOKEN): SessionResponse {
   return { pool: CANNED_POOL, token: sessionToken };
@@ -73,12 +73,4 @@ export const CANNED_TRAIT_PROFILE: TraitProfileResponse = {
   std: { ...zeros(), sleeves: 1, neckline: 1, length: 1, pattern: 1, fit: 1 },
   anchor: zeros(),
   item: null,
-};
-
-/** Canned `GET /feedback/last` event (not used by default; `feedback/last` defaults to 404). */
-export const CANNED_LAST_FEEDBACK = {
-  item_url: CANNED_POOL[0].url,
-  feedback_type: 'MORE',
-  concept: null,
-  aesthetic: null,
 };

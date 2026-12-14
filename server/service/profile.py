@@ -17,9 +17,6 @@ from service.rerank import _assert_same_space, _unit
 
 logger = logging.getLogger(__name__)
 
-# Size of the "current results" polygon: the mean trait profile of the visible top.
-TOP_N = 10
-
 
 # Profile is feedback-independent now (the top-N polygon is gone), so there is no need
 # to replay the fold. We only ensure CLIP vectors exist for legacy rows.

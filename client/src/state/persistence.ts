@@ -1,7 +1,7 @@
 import type { FiltersState } from './filters';
 
 /** Filter fields plus the chosen search mode survive a reload; results never do. */
-export interface PersistedFilters {
+interface PersistedFilters {
   selectedSizes?: string[];
   maxPrice?: string;
   selectedConditions?: string[];

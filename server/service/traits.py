@@ -77,7 +77,3 @@ def get_trait_axes() -> dict[str, np.ndarray]:
         _axes[key] = axis / norm
 
     return _axes
-
-
-def is_trait(value: str | None) -> bool:
-    return value in TRAIT_PROMPTS
