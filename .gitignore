@@ -15,10 +15,8 @@ server/search_eval.db-*
 # Local debug captures of upstream responses (never committed)
 server/service/response*.html
 
-# Local-only documentation, except the living E2E flow diagrams & viewer
+# Local-only documentation, except the static E2E flow viewer
 /docs/*
-!/docs/flows/
-!/docs/flows/**
 !/docs/flow-viewer/
 !/docs/flow-viewer/**
 
