@@ -48,26 +48,10 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
 
-      - name: Run tests
-        run: python -m pytest tests -q
-
-  flows:
-    name: Flow docs
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-
-      - name: Require flow docs for API changes
-        if: ${{ !contains(github.event.pull_request.body, '[skip-flows]') }}
-        run: python3 scripts/check_flows.py --diff-base ${{ github.event.pull_request.base.sha }}
+      - name: Run tests & verify E2E flow generation
+        run: |
+          python -m pytest tests -q --emit-flows /tmp/e2e-flows
+          python -c "import json; d = json.load(open('/tmp/e2e-flows/flows.json')); assert d['flow_count'] > 0 and all(f['mermaid'].startswith('sequenceDiagram') for s in d['suites'] for f in s['flows']), d"
 
   client:
     name: Client (typecheck + build + E2E)
