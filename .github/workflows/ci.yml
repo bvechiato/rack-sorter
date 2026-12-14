@@ -50,6 +50,21 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Set up Node (for OpenAPI type check)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies (for OpenAPI type check)
+        working-directory: client
+        run: npm ci
+
+      - name: Check OpenAPI client types (api.d.ts)
+        working-directory: .
+        run: python scripts/check_api_types.py
+
       - name: Run tests & verify E2E flow generation
         run: |
           python -m pytest tests -q --emit-flows /tmp/e2e-flows
