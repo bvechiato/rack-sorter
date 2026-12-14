@@ -16,6 +16,7 @@ import sqlite3
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -34,6 +35,14 @@ import service.scraper as scraper
 from model.repository import constants as repo_constants
 from service.clip_vectors import CLIP_DIM
 from service.scoring import DINO_DIM
+from tests.e2e.flow_recorder import (
+    FlowRecorder,
+    format_http_request_detail,
+    format_http_response_detail,
+    parse_sql_operation,
+    summarize_http_request,
+    summarize_http_response,
+)
 
 TOKEN_PREFIX = "rs_"
 
@@ -96,7 +105,7 @@ def _keyword_page(page: int, per_page: int) -> str:
 class VintedStub:
     """Canned Vinted with per-test fault switches and request recording."""
 
-    def __init__(self, per_page: int = 5, total_pages: int = 4):
+    def __init__(self, per_page: int = 5, total_pages: int = 4, recorder: FlowRecorder | None = None):
         self.per_page = per_page
         self.total_pages = total_pages
         self.upload_status = 200
@@ -104,6 +113,7 @@ class VintedStub:
         self.keyword_status = 200
         self.uploads: list[tuple[bytes, str]] = []
         self.catalog_queries: list[dict] = []
+        self.recorder = recorder
 
     def handler(self):
         stub = self
@@ -123,6 +133,9 @@ class VintedStub:
             def do_GET(self):
                 parsed = urllib.parse.urlparse(self.path)
                 if parsed.path == "/":
+                    if stub.recorder:
+                        stub.recorder.record("FastAPI", "Vinted", "GET / (guest session)")
+                        stub.recorder.record("Vinted", "FastAPI", "200 (guest cookie)", dashed=True)
                     self.send_response(200)
                     self.send_header("Set-Cookie", "vinted_guest=stub")
                     self.send_header("Content-Length", "0")
@@ -133,9 +146,27 @@ class VintedStub:
                     page = int(params.get("page", ["1"])[0])
                     if "search_text" in params:
                         body = _keyword_page(page, stub.per_page) if stub.keyword_status == 200 else "blocked"
+                        if stub.recorder:
+                            stub.recorder.record(
+                                "FastAPI",
+                                "Vinted",
+                                f"GET /catalog (keyword, page {page})",
+                                detail=f"GET {self.path}",
+                            )
+                            resp = f"200 ({stub.per_page} items)" if stub.keyword_status == 200 else str(stub.keyword_status)
+                            stub.recorder.record("Vinted", "FastAPI", resp, dashed=True)
                         self._send(stub.keyword_status, body)
                     else:
                         body = _rsc_page(page, stub.per_page, stub.total_pages) if stub.native_status == 200 else "blocked"
+                        if stub.recorder:
+                            stub.recorder.record(
+                                "FastAPI",
+                                "Vinted",
+                                f"GET /catalog (native, page {page})",
+                                detail=f"GET {self.path}",
+                            )
+                            resp = f"200 ({stub.per_page} items)" if stub.native_status == 200 else str(stub.native_status)
+                            stub.recorder.record("Vinted", "FastAPI", resp, dashed=True)
                         self._send(stub.native_status, body)
                 else:
                     self._send(404, "not found")
@@ -146,8 +177,14 @@ class VintedStub:
                     length = int(self.headers.get("Content-Length") or 0)
                     stub.uploads.append((self.rfile.read(length), self.headers.get("Content-Type", "")))
                     if stub.upload_status == 200:
+                        if stub.recorder:
+                            stub.recorder.record("FastAPI", "Vinted", "POST query image upload")
+                            stub.recorder.record("Vinted", "FastAPI", "200 (image_id)", dashed=True)
                         self._send(200, json.dumps({"id": "06_stub"}), "application/json")
                     else:
+                        if stub.recorder:
+                            stub.recorder.record("FastAPI", "Vinted", "POST query image upload")
+                            stub.recorder.record("Vinted", "FastAPI", str(stub.upload_status), dashed=True)
                         self._send(stub.upload_status, "denied")
                 else:
                     self._send(404, "not found")
@@ -163,7 +200,12 @@ class _FakeDINOProcessor:
 
 
 class _FakeDINOModel:
+    def __init__(self, recorder: FlowRecorder | None = None):
+        self._recorder = recorder
+
     def __call__(self, pixel_values=None, **_):
+        if self._recorder is not None and pixel_values is not None:
+            self._recorder.record_ml("DINOv2", "encode images", int(pixel_values.shape[0]), dim=DINO_DIM)
         return SimpleNamespace(pooler_output=_vectors(pixel_values, DINO_DIM))
 
 
@@ -179,11 +221,142 @@ class _FakeCLIPProcessor:
 class _FakeCLIPModel:
     logit_scale = torch.tensor(1.0)
 
+    def __init__(self, recorder: FlowRecorder | None = None):
+        self._recorder = recorder
+
     def get_image_features(self, pixel_values=None, **_):
+        if self._recorder is not None and pixel_values is not None:
+            self._recorder.record_ml("FashionCLIP", "encode images", int(pixel_values.shape[0]), dim=CLIP_DIM)
         return _vectors(pixel_values, CLIP_DIM)
 
     def get_text_features(self, text_signature=None, **_):
+        if self._recorder is not None and text_signature is not None:
+            self._recorder.record_ml("FashionCLIP", "encode text", int(text_signature.shape[0]), dim=CLIP_DIM)
         return _vectors(text_signature, CLIP_DIM)
+
+
+class _RecordingTestClient(TestClient):
+    """TestClient wrapper that logs HTTP request/response hops when a FlowRecorder is active."""
+
+    def __init__(self, app, recorder: FlowRecorder | None = None, **kwargs):
+        super().__init__(app, **kwargs)
+        self._recorder = recorder
+
+    def request(self, method, url, **kwargs):
+        if self._recorder is None:
+            return super().request(method, url, **kwargs)
+        req_label = summarize_http_request(
+            method,
+            url,
+            json_body=kwargs.get("json"),
+            files=kwargs.get("files"),
+            params=kwargs.get("params"),
+        )
+        req_detail = format_http_request_detail(
+            method,
+            url,
+            json_body=kwargs.get("json"),
+            files=kwargs.get("files"),
+            params=kwargs.get("params"),
+        )
+        self._recorder.record("Client", "FastAPI", req_label, detail=req_detail)
+        self._recorder.begin_request()
+        try:
+            response = super().request(method, url, **kwargs)
+        finally:
+            self._recorder.end_request()
+        self._recorder.record(
+            "FastAPI",
+            "Client",
+            summarize_http_response(response),
+            dashed=True,
+            detail=format_http_response_detail(response),
+        )
+        return response
+
+
+@pytest.fixture(autouse=True)
+def flow_recorder(request, monkeypatch):
+    """Per-test seam recorder; active only when pytest is invoked with ``--emit-flows``."""
+    collector = getattr(request.config, "_flow_collector", None)
+    if collector is None:
+        yield None
+        return
+
+    recorder = FlowRecorder()
+    raw_connect = sqlite3.connect
+
+    class _TracingCursor(sqlite3.Cursor):
+        def __init__(self, conn):
+            super().__init__(conn)
+            self._pending_select: tuple[str, str] | None = None
+
+        def execute(self, sql, parameters=()):
+            self._pending_select = None
+            result = super().execute(sql, parameters)
+            if recorder.in_request:
+                parsed = parse_sql_operation(sql)
+                if parsed is not None:
+                    verb, table = parsed
+                    if verb == "SELECT":
+                        self._pending_select = (sql, table)
+                    else:
+                        recorder.record_sql_write(sql, self.rowcount, self.lastrowid)
+            return result
+
+        def executemany(self, sql, seq_of_parameters):
+            self._pending_select = None
+            result = super().executemany(sql, seq_of_parameters)
+            if recorder.in_request:
+                parsed = parse_sql_operation(sql)
+                if parsed is not None and parsed[0] != "SELECT":
+                    recorder.record_sql_write(sql, self.rowcount, self.lastrowid)
+            return result
+
+        def _columns(self) -> list[str]:
+            return [col[0] for col in (self.description or ())]
+
+        def fetchone(self):
+            row = super().fetchone()
+            if self._pending_select is not None:
+                sql, table = self._pending_select
+                self._pending_select = None
+                rows = [row] if row is not None else []
+                recorder.record_sql_select_result(sql, table, rows, self._columns())
+            return row
+
+        def fetchall(self):
+            rows = super().fetchall()
+            if self._pending_select is not None:
+                sql, table = self._pending_select
+                self._pending_select = None
+                recorder.record_sql_select_result(sql, table, rows, self._columns())
+            return rows
+
+    class _TracingConnection(sqlite3.Connection):
+        def cursor(self, factory=None):
+            if factory is None:
+                return super().cursor(_TracingCursor)
+            return super().cursor(factory)
+
+    def _traced_connect(*args, **kwargs):
+        # recorder.in_request filters out non-request connections (Alembic migrations, db() assertions).
+        kwargs.setdefault("factory", _TracingConnection)
+        return raw_connect(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", _traced_connect)
+
+    yield recorder
+
+    file_stem = Path(str(request.node.path)).stem
+    docstring = getattr(request.node.obj, "__doc__", None)
+    collector.add(
+        file_stem=file_stem,
+        test_name=request.node.name,
+        nodeid=request.node.nodeid,
+        docstring=docstring,
+        recorder=recorder,
+    )
 
 
 @pytest.fixture
@@ -215,16 +388,16 @@ def db(db_path):
 
 
 @pytest.fixture
-def client(db_path):
+def client(db_path, flow_recorder):
     """Real app over real HTTP semantics; lifespan migrates the temp DB."""
-    with TestClient(main.app) as test_client:
+    with _RecordingTestClient(main.app, recorder=flow_recorder) as test_client:
         yield test_client
 
 
 @pytest.fixture
-def vinted(monkeypatch):
+def vinted(monkeypatch, flow_recorder):
     """Local stub Vinted wired into native_search/scraper via the host overrides."""
-    stub = VintedStub()
+    stub = VintedStub(recorder=flow_recorder)
     server = ThreadingHTTPServer(("127.0.0.1", 0), stub.handler())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -239,12 +412,12 @@ def vinted(monkeypatch):
 
 
 @pytest.fixture
-def fake_ml(monkeypatch):
+def fake_ml(monkeypatch, flow_recorder):
     """Deterministic DINOv2/FashionCLIP fakes + stubbed image downloads."""
     monkeypatch.setattr(rank, "DINO_BACKEND", "torch")
     monkeypatch.setattr(rank, "get_dino_processor", lambda: _FakeDINOProcessor())
-    monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeDINOModel())
-    monkeypatch.setattr(identifier, "model", _FakeCLIPModel())
+    monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeDINOModel(recorder=flow_recorder))
+    monkeypatch.setattr(identifier, "model", _FakeCLIPModel(recorder=flow_recorder))
     monkeypatch.setattr(identifier, "processor", _FakeCLIPProcessor())
     monkeypatch.setattr(rank, "fetch_image_bytes_from_item", lambda item: _png_bytes(item.url))
     monkeypatch.setattr(rank, "fetch_image_bytes_from_url", lambda url: _png_bytes(url))

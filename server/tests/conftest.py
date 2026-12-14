@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +11,31 @@ if ROOT not in sys.path:
 
 import api.limits as limits  # noqa: E402
 import service.vinted_gate as vinted_gate  # noqa: E402
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--emit-flows",
+        action="store",
+        default=None,
+        help="Directory to write Mermaid sequence diagrams and flows.json for E2E tests.",
+    )
+
+
+def pytest_configure(config):
+    emit_dir = config.getoption("--emit-flows")
+    if emit_dir:
+        from tests.e2e.flow_recorder import FlowCollector
+
+        config._flow_collector = FlowCollector(Path(emit_dir))
+    else:
+        config._flow_collector = None
+
+
+def pytest_sessionfinish(session, exitstatus):
+    collector = getattr(session.config, "_flow_collector", None)
+    if collector is not None and exitstatus == 0:
+        collector.write()
 
 
 @pytest.fixture(autouse=True)

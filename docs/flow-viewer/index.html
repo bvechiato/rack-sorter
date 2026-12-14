@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>rack-sorter · Living E2E Flows</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1117;
+      --surface: #171b24;
+      --surface-hover: #1f2533;
+      --border: #2a3142;
+      --text: #e6eaf2;
+      --muted: #9aa4b8;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --pill-bg: #232a3a;
+      --diagram-bg: #121620;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fb;
+        --surface: #ffffff;
+        --surface-hover: #f0f4fa;
+        --border: #dfe5f0;
+        --text: #141a26;
+        --muted: #5a657a;
+        --accent: #2563eb;
+        --accent-soft: rgba(37, 99, 235, 0.1);
+        --pill-bg: #eef2f8;
+        --diagram-bg: #ffffff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 310px 1fr;
+      min-height: 100vh;
+    }
+    aside {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      max-height: 100vh;
+      position: sticky;
+      top: 0;
+    }
+    .brand {
+      padding: 18px 16px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand h1 {
+      margin: 0 0 4px;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+    .brand p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .search-box {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .category-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 8px;
+    }
+    .cat-chip {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .cat-chip:hover { color: var(--text); border-color: var(--accent); }
+    .cat-chip.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .cat-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 6px;
+      border-radius: 4px;
+      vertical-align: middle;
+    }
+    .cat-main-flow { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+    .cat-fallback { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    .cat-validation { background: rgba(244, 63, 94, 0.16); color: #fb7185; }
+    .cat-error { background: rgba(249, 115, 22, 0.18); color: #fb923c; }
+    .cat-security { background: rgba(168, 85, 247, 0.18); color: #c084fc; }
+    .cat-performance { background: rgba(14, 165, 233, 0.18); color: #38bdf8; }
+    @media (prefers-color-scheme: light) {
+      .cat-main-flow { color: #15803d; }
+      .cat-fallback { color: #b45309; }
+      .cat-validation { color: #be123c; }
+      .cat-error { color: #c2410c; }
+      .cat-security { color: #7e22ce; }
+      .cat-performance { color: #0369a1; }
+    }
+    .search-box input {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+    }
+    .search-box input:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: -1px;
+    }
+    nav {
+      overflow-y: auto;
+      padding: 8px 8px 20px;
+      flex: 1;
+    }
+    .suite-group {
+      margin-bottom: 14px;
+    }
+    .suite-heading {
+      font-size: 11px;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      padding: 6px 8px 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .flow-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      line-height: 1.35;
+      cursor: pointer;
+      display: block;
+      margin-bottom: 2px;
+    }
+    .flow-btn:hover { background: var(--surface-hover); }
+    .flow-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    main {
+      padding: 28px 32px 48px;
+      max-width: 1240px;
+      width: 100%;
+    }
+    .flow-header {
+      margin-bottom: 18px;
+    }
+    .flow-header .suite-crumb {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .flow-header h2 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      letter-spacing: -0.02em;
+    }
+    .flow-header .doc {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .pill {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .nodeid {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: auto;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .toolbar button {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .toolbar button:hover { background: var(--surface-hover); }
+    .stages-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .stage-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .stage-pill:hover {
+      background: var(--surface-hover);
+      border-color: var(--accent);
+    }
+    .stage-pill.expanded {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .stage-pill.collapsed {
+      opacity: 0.72;
+      border-style: dashed;
+    }
+    .stage-tag {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--pill-bg);
+      color: var(--muted);
+    }
+    .diagram-card {
+      background: var(--diagram-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      overflow-x: auto;
+    }
+    .diagram-card svg .clickable-note {
+      cursor: pointer;
+    }
+    .diagram-card svg .clickable-note:hover rect {
+      stroke: var(--accent);
+      stroke-width: 2px;
+    }
+    .diagram-card svg text.has-detail {
+      cursor: help;
+      text-decoration: underline dotted;
+      text-underline-offset: 3px;
+    }
+    .diagram-card svg text.has-detail:hover {
+      fill: var(--accent) !important;
+    }
+    .hover-tooltip {
+      position: fixed;
+      z-index: 1000;
+      max-width: min(560px, 90vw);
+      max-height: 55vh;
+      overflow: auto;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .hover-tooltip .tip-item + .tip-item {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .diagram-card svg {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+    pre.source {
+      margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .empty {
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    @media (max-width: 820px) {
+      body { grid-template-columns: 1fr; }
+      aside { position: static; max-height: none; border-right: none; border-bottom: 1px solid var(--border); }
+      main { padding: 18px 16px 36px; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <h1>rack-sorter · E2E Flows</h1>
+      <p id="summary">Loading generated flows…</p>
+    </div>
+    <div class="search-box">
+      <input id="search" type="search" placeholder="Filter flows, routes, models…" aria-label="Filter flows" />
+      <div class="category-filters" id="category-filters"></div>
+    </div>
+    <nav id="nav"></nav>
+  </aside>
+
+  <main id="main">
+    <div class="empty">Loading…</div>
+  </main>
+
+  <div id="hover-tooltip" class="hover-tooltip" hidden></div>
+
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+
+    const isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      theme: isDark ? "dark" : "default",
+      sequence: {
+        actorMargin: 44,
+        messageMargin: 32,
+        mirrorActors: false,
+        useMaxWidth: true,
+      },
+    });
+
+    const navEl = document.getElementById("nav");
+    const mainEl = document.getElementById("main");
+    const summaryEl = document.getElementById("summary");
+    const searchEl = document.getElementById("search");
+    const categoryFiltersEl = document.getElementById("category-filters");
+    const tooltipEl = document.getElementById("hover-tooltip");
+    let activeCategory = "all";
+
+    function categoryClass(cat) {
+      return "cat-" + String(cat || "main flow").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    }
+
+    function renderCategoryFilters() {
+      const counts = new Map();
+      let total = 0;
+      for (const suite of allSuites) {
+        for (const f of suite.flows) {
+          const cat = f.category || "main flow";
+          counts.set(cat, (counts.get(cat) || 0) + 1);
+          total += 1;
+        }
+      }
+      const order = ["main flow", "fallback", "validation", "error", "security", "performance"];
+      const present = order.filter((c) => counts.has(c));
+      const buttons = [
+        `<button type="button" class="cat-chip ${activeCategory === "all" ? "active" : ""}" data-cat="all">All (${total})</button>`,
+        ...present.map(
+          (cat) =>
+            `<button type="button" class="cat-chip ${activeCategory === cat ? "active" : ""}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)} (${counts.get(cat)})</button>`
+        ),
+      ];
+      categoryFiltersEl.innerHTML = buttons.join("");
+      categoryFiltersEl.querySelectorAll("[data-cat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeCategory = btn.dataset.cat;
+          renderCategoryFilters();
+          renderNav(searchEl.value);
+        });
+      });
+    }
+
+    function showTooltip(details, clientX, clientY) {
+      tooltipEl.innerHTML = details
+        .map((d) => `<div class="tip-item">${escapeHtml(d)}</div>`)
+        .join("");
+      tooltipEl.hidden = false;
+      positionTooltip(clientX, clientY);
+    }
+
+    function positionTooltip(clientX, clientY) {
+      const pad = 14;
+      const rect = tooltipEl.getBoundingClientRect();
+      let left = clientX + pad;
+      let top = clientY + pad;
+      if (left + rect.width > window.innerWidth - 10) {
+        left = Math.max(10, clientX - rect.width - pad);
+      }
+      if (top + rect.height > window.innerHeight - 10) {
+        top = Math.max(10, clientY - rect.height - pad);
+      }
+      tooltipEl.style.left = `${left}px`;
+      tooltipEl.style.top = `${top}px`;
+    }
+
+    function hideTooltip() {
+      tooltipEl.hidden = true;
+    }
+
+    const PARTICIPANT_ORDER = ["Client", "FastAPI", "Vinted", "DINOv2", "FashionCLIP", "SQLite"];
+
+    let allSuites = [];
+    let flowIndex = new Map();
+    let expandedByFlow = new Map();
+    let activeId = null;
+    let showSource = false;
+
+    function getExpandedSet(flow) {
+      if (!expandedByFlow.has(flow.id)) {
+        const initial = new Set();
+        const stages = flow.stages || [];
+        for (const s of stages) {
+          if (!s.is_setup) initial.add(s.index);
+        }
+        expandedByFlow.set(flow.id, initial);
+      }
+      return expandedByFlow.get(flow.id);
+    }
+
+    function buildVisibleMermaid(flow) {
+      const stages = flow.stages || [];
+      if (!stages.length) return { mermaid: flow.mermaid, visibleEvents: [] };
+
+      const expanded = getExpandedSet(flow);
+      const seen = new Set();
+      const bodyLines = [];
+      const visibleEvents = [];
+
+      for (const stage of stages) {
+        if (expanded.has(stage.index)) {
+          for (const ev of stage.events) {
+            seen.add(ev.src);
+            seen.add(ev.dst);
+            const arrow = ev.dashed ? "-->>" : "->>";
+            bodyLines.push(`    ${ev.src}${arrow}${ev.dst}: ${ev.label}`);
+            visibleEvents.push(ev);
+          }
+        } else {
+          seen.add("Client");
+          seen.add("FastAPI");
+          const status = stage.status ? ` -> ${stage.status}` : "";
+          const tag = stage.is_setup ? "Setup" : "Stage";
+          bodyLines.push(
+            `    Note over Client,FastAPI: [+] ${tag} ${stage.index + 1}: ${stage.label}${status} (${stage.events.length} hops)`
+          );
+        }
+      }
+
+      const header = ["sequenceDiagram"];
+      for (const p of PARTICIPANT_ORDER) {
+        if (seen.has(p)) header.push(`    participant ${p}`);
+      }
+      return { mermaid: [...header, ...bodyLines].join("\n") + "\n", visibleEvents };
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function readHashId() {
+      try {
+        return decodeURIComponent(location.hash.replace(/^#/, ""));
+      } catch {
+        return "";
+      }
+    }
+
+    function renderNav(filterText = "") {
+      const q = filterText.trim().toLowerCase();
+      navEl.innerHTML = "";
+      let visibleCount = 0;
+
+      for (const suite of allSuites) {
+        const matched = suite.flows.filter((f) => {
+          const cat = f.category || "main flow";
+          if (activeCategory !== "all" && cat !== activeCategory) return false;
+          if (!q) return true;
+          const haystack = `${suite.title} ${cat} ${f.title} ${f.name} ${f.docstring} ${f.mermaid}`.toLowerCase();
+          return haystack.includes(q);
+        });
+        if (!matched.length) continue;
+        visibleCount += matched.length;
+
+        const group = document.createElement("div");
+        group.className = "suite-group";
+
+        const heading = document.createElement("div");
+        heading.className = "suite-heading";
+        heading.innerHTML = `<span>${escapeHtml(suite.title)}</span><span>${matched.length}</span>`;
+        group.appendChild(heading);
+
+        for (const flow of matched) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "flow-btn" + (flow.id === activeId ? " active" : "");
+          const cat = flow.category || "main flow";
+          btn.innerHTML = `<div>${escapeHtml(flow.title)}</div><div style="margin-top:3px"><span class="cat-badge ${categoryClass(cat)}">${escapeHtml(cat)}</span></div>`;
+          btn.dataset.id = flow.id;
+          btn.addEventListener("click", () => selectFlow(flow.id));
+          group.appendChild(btn);
+        }
+        navEl.appendChild(group);
+      }
+
+      if (!visibleCount) {
+        navEl.innerHTML = `<div class="empty">No matching flows.</div>`;
+      }
+    }
+
+    async function renderMain(flow) {
+      hideTooltip();
+      if (!flow) {
+        mainEl.innerHTML = `<div class="empty">Select a flow from the sidebar.</div>`;
+        return;
+      }
+
+      const pills = flow.participants
+        .map((p) => `<span class="pill">${escapeHtml(p)}</span>`)
+        .join("");
+      const docHtml = flow.docstring ? `<p class="doc">${escapeHtml(flow.docstring)}</p>` : "";
+      const stages = flow.stages || [];
+      const expanded = getExpandedSet(flow);
+      const hasSetup = stages.some((s) => s.is_setup);
+      const { mermaid: visibleMermaid, visibleEvents } = buildVisibleMermaid(flow);
+
+      const stagesHtml = stages.length > 1
+        ? `<div class="stages-bar" id="stages-bar">${stages
+            .map((s) => {
+              const isOpen = expanded.has(s.index);
+              const cls = isOpen ? "stage-pill expanded" : "stage-pill collapsed";
+              const icon = isOpen ? "▾" : "▸";
+              const tag = s.is_setup ? `<span class="stage-tag">setup</span>` : "";
+              return `<button type="button" class="${cls}" data-stage-index="${s.index}" aria-expanded="${isOpen}">${icon} <span>${s.index + 1}. ${escapeHtml(s.label)}</span>${tag}</button>`;
+            })
+            .join("")}</div>`
+        : "";
+
+      const setupButtonsHtml = hasSetup
+        ? `<button type="button" id="expand-all">Expand all stages</button>
+           <button type="button" id="focus-tested">Collapse setup</button>`
+        : "";
+
+      const cat = flow.category || "main flow";
+      mainEl.innerHTML = `
+        <div class="flow-header">
+          <div class="suite-crumb">${escapeHtml(flow.suiteTitle)} · ${Number(flow.event_count) || 0} hops · <span class="cat-badge ${categoryClass(cat)}">${escapeHtml(cat)}</span></div>
+          <h2>${escapeHtml(flow.title)}</h2>
+          ${docHtml}
+          <div class="meta-row">
+            ${pills}
+            <span class="nodeid">${escapeHtml(flow.nodeid)}</span>
+          </div>
+          <div class="toolbar">
+            ${setupButtonsHtml}
+            <button type="button" id="toggle-source">${showSource ? "View diagram" : "View Mermaid source"}</button>
+            <button type="button" id="copy-source">Copy Mermaid</button>
+          </div>
+          ${stagesHtml}
+        </div>
+        <div class="diagram-card" id="diagram-card"></div>
+      `;
+
+      const card = document.getElementById("diagram-card");
+      const stagesBar = document.getElementById("stages-bar");
+      if (stagesBar) {
+        stagesBar.querySelectorAll("[data-stage-index]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const idx = Number(btn.dataset.stageIndex);
+            if (expanded.has(idx)) {
+              expanded.delete(idx);
+            } else {
+              expanded.add(idx);
+            }
+            renderMain(flow);
+          });
+        });
+      }
+      const expandAllBtn = document.getElementById("expand-all");
+      if (expandAllBtn) {
+        expandAllBtn.addEventListener("click", () => {
+          for (const s of stages) expanded.add(s.index);
+          renderMain(flow);
+        });
+      }
+      const focusTestedBtn = document.getElementById("focus-tested");
+      if (focusTestedBtn) {
+        focusTestedBtn.addEventListener("click", () => {
+          expanded.clear();
+          for (const s of stages) {
+            if (!s.is_setup) expanded.add(s.index);
+          }
+          renderMain(flow);
+        });
+      }
+      document.getElementById("toggle-source").addEventListener("click", () => {
+        showSource = !showSource;
+        renderMain(flow);
+      });
+      document.getElementById("copy-source").addEventListener("click", async (ev) => {
+        try {
+          await navigator.clipboard.writeText(visibleMermaid);
+          ev.target.textContent = "Copied!";
+          setTimeout(() => { ev.target.textContent = "Copy Mermaid"; }, 1200);
+        } catch {
+          ev.target.textContent = "Copy failed";
+        }
+      });
+
+      if (showSource) {
+        card.innerHTML = `<pre class="source">${escapeHtml(visibleMermaid)}</pre>`;
+        return;
+      }
+
+      try {
+        const renderId = "mmd-" + Math.random().toString(36).slice(2);
+        const { svg } = await mermaid.render(renderId, visibleMermaid);
+        card.innerHTML = svg;
+        // Make collapsed "[+] Setup/Stage N:" notes inside the SVG clickable too.
+        card.querySelectorAll("svg rect.note").forEach((rect) => {
+          const g = rect.closest("g");
+          if (!g) return;
+          const text = g.textContent || "";
+          const match = text.match(/\[\+\]\s+(?:Setup|Stage)\s+(\d+):/);
+          if (match) {
+            const stageIdx = Number(match[1]) - 1;
+            g.classList.add("clickable-note");
+            g.setAttribute("title", "Click to expand stage");
+            g.addEventListener("click", (e) => {
+              e.stopPropagation();
+              hideTooltip();
+              expanded.add(stageIdx);
+              renderMain(flow);
+            });
+          }
+        });
+        // Attach hover tooltips with raw SQL / HTTP payloads to rendered message labels.
+        const msgTexts = card.querySelectorAll("svg text.messageText");
+        msgTexts.forEach((el, idx) => {
+          const ev = visibleEvents[idx];
+          if (!ev || !ev.details || !ev.details.length) return;
+          el.classList.add("has-detail");
+          el.addEventListener("mouseenter", (e) => showTooltip(ev.details, e.clientX, e.clientY));
+          el.addEventListener("mousemove", (e) => positionTooltip(e.clientX, e.clientY));
+          el.addEventListener("mouseleave", hideTooltip);
+        });
+      } catch (err) {
+        card.innerHTML = `<p style="color:#f87171">Mermaid render error: ${escapeHtml(err.message)}</p><pre class="source">${escapeHtml(visibleMermaid)}</pre>`;
+      }
+    }
+
+    function selectFlow(id, updateHash = true) {
+      const flow = flowIndex.get(id);
+      if (!flow) return;
+      activeId = id;
+      if (updateHash) {
+        history.replaceState(null, "", "#" + encodeURIComponent(id));
+      }
+      renderNav(searchEl.value);
+      renderMain(flow);
+    }
+
+    async function init() {
+      try {
+        const res = await fetch("./backend/flows.json");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        allSuites = data.suites || [];
+        flowIndex.clear();
+        for (const suite of allSuites) {
+          for (const flow of suite.flows) {
+            flowIndex.set(flow.id, { ...flow, suiteTitle: suite.title });
+          }
+        }
+        summaryEl.textContent = `${data.flow_count} backend flows across ${data.suite_count} suites`;
+
+        const hashId = readHashId();
+        const initialId = flowIndex.has(hashId)
+          ? hashId
+          : (allSuites[0]?.flows[0]?.id ?? null);
+
+        renderCategoryFilters();
+        renderNav();
+        if (initialId) {
+          selectFlow(initialId, false);
+        } else {
+          renderMain(null);
+        }
+      } catch (err) {
+        summaryEl.textContent = "Failed to load flows";
+        mainEl.innerHTML = `<div class="empty">Could not load <code>./backend/flows.json</code>: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    searchEl.addEventListener("input", () => renderNav(searchEl.value));
+    window.addEventListener("hashchange", () => {
+      const hashId = readHashId();
+      if (flowIndex.has(hashId)) selectFlow(hashId, false);
+    });
+
+    init();
+  </script>
+</body>
+</html>
