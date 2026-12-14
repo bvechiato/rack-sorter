@@ -66,6 +66,28 @@
       font-size: 12px;
       color: var(--muted);
     }
+    .mode-tabs {
+      display: flex;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .mode-tab {
+      flex: 1;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mode-tab:hover { color: var(--text); border-color: var(--accent); }
+    .mode-tab.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
     .search-box {
       padding: 10px 12px;
       border-bottom: 1px solid var(--border);
@@ -108,6 +130,10 @@
     .cat-error { background: rgba(249, 115, 22, 0.18); color: #fb923c; }
     .cat-security { background: rgba(168, 85, 247, 0.18); color: #c084fc; }
     .cat-performance { background: rgba(14, 165, 233, 0.18); color: #38bdf8; }
+    .cat-a11y { background: rgba(20, 184, 166, 0.18); color: #2dd4bf; }
+    .cat-mobile { background: rgba(99, 102, 241, 0.18); color: #818cf8; }
+    .cat-persistence { background: rgba(234, 179, 8, 0.18); color: #facc15; }
+    .cat-async { background: rgba(236, 72, 153, 0.18); color: #f472b6; }
     @media (prefers-color-scheme: light) {
       .cat-main-flow { color: #15803d; }
       .cat-fallback { color: #b45309; }
@@ -115,6 +141,10 @@
       .cat-error { color: #c2410c; }
       .cat-security { color: #7e22ce; }
       .cat-performance { color: #0369a1; }
+      .cat-a11y { color: #0f766e; }
+      .cat-mobile { color: #4338ca; }
+      .cat-persistence { color: #a16207; }
+      .cat-async { color: #be185d; }
     }
     .search-box input {
       width: 100%;
@@ -314,6 +344,76 @@
       padding-top: 8px;
       border-top: 1px solid var(--border);
     }
+    .filmstrip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .frame-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: zoom-in;
+      transition: border-color 0.12s, transform 0.12s;
+      padding: 0;
+      text-align: left;
+      color: var(--text);
+    }
+    .frame-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    .frame-card img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      object-position: top;
+      background: var(--bg);
+    }
+    .frame-caption {
+      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+    }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(0, 0, 0, 0.82);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .lightbox[hidden] { display: none; }
+    .lightbox img {
+      max-width: min(1100px, 94vw);
+      max-height: 82vh;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #000;
+    }
+    .lightbox-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-top: 12px;
+      color: #fff;
+      font-size: 13px;
+    }
+    .lightbox-bar button {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 12px;
+      cursor: pointer;
+    }
     .diagram-card svg {
       max-width: 100%;
       height: auto;
@@ -345,6 +445,7 @@
     <div class="brand">
       <h1>rack-sorter · E2E Flows</h1>
       <p id="summary">Loading generated flows…</p>
+      <div class="mode-tabs" id="mode-tabs" hidden></div>
     </div>
     <div class="search-box">
       <input id="search" type="search" placeholder="Filter flows, routes, models…" aria-label="Filter flows" />
@@ -358,6 +459,13 @@
   </main>
 
   <div id="hover-tooltip" class="hover-tooltip" hidden></div>
+  <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true">
+    <img id="lightbox-img" alt="" />
+    <div class="lightbox-bar">
+      <span id="lightbox-caption"></span>
+      <button type="button" id="lightbox-close">Close (Esc)</button>
+    </div>
+  </div>
 
   <script type="module">
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
@@ -380,7 +488,44 @@
     const summaryEl = document.getElementById("summary");
     const searchEl = document.getElementById("search");
     const categoryFiltersEl = document.getElementById("category-filters");
+    const modeTabsEl = document.getElementById("mode-tabs");
     const tooltipEl = document.getElementById("hover-tooltip");
+    const lightboxEl = document.getElementById("lightbox");
+    const lightboxImgEl = document.getElementById("lightbox-img");
+    const lightboxCaptionEl = document.getElementById("lightbox-caption");
+    const lightboxCloseEl = document.getElementById("lightbox-close");
+
+    let lastFocusedBeforeLightbox = null;
+
+    function openLightbox(src, caption) {
+      lastFocusedBeforeLightbox = document.activeElement;
+      lightboxImgEl.src = src;
+      lightboxImgEl.alt = caption;
+      lightboxCaptionEl.textContent = caption;
+      lightboxEl.hidden = false;
+      lightboxCloseEl.focus();
+    }
+
+    function closeLightbox() {
+      if (lightboxEl.hidden) return;
+      lightboxEl.hidden = true;
+      lightboxImgEl.src = "";
+      if (lastFocusedBeforeLightbox && typeof lastFocusedBeforeLightbox.focus === "function") {
+        lastFocusedBeforeLightbox.focus();
+      }
+      lastFocusedBeforeLightbox = null;
+    }
+
+    lightboxCloseEl.addEventListener("click", closeLightbox);
+    lightboxEl.addEventListener("click", (e) => {
+      if (e.target === lightboxEl) closeLightbox();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !lightboxEl.hidden) closeLightbox();
+    });
+
+    const datasets = new Map();
+    let activeMode = "ui";
     let activeCategory = "all";
 
     function categoryClass(cat) {
@@ -397,7 +542,7 @@
           total += 1;
         }
       }
-      const order = ["main flow", "fallback", "validation", "error", "security", "performance"];
+      const order = ["main flow", "fallback", "validation", "error", "security", "a11y", "mobile", "persistence", "async", "performance"];
       const present = order.filter((c) => counts.has(c));
       const buttons = [
         `<button type="button" class="cat-chip ${activeCategory === "all" ? "active" : ""}" data-cat="all">All (${total})</button>`,
@@ -465,7 +610,9 @@
 
     function buildVisibleMermaid(flow) {
       const stages = flow.stages || [];
-      if (!stages.length) return { mermaid: flow.mermaid, visibleEvents: [] };
+      if (!stages.length) {
+        return { mermaid: flow.mermaid, visibleEvents: flow.events || [] };
+      }
 
       const expanded = getExpandedSet(flow);
       const seen = new Set();
@@ -560,6 +707,7 @@
 
     async function renderMain(flow) {
       hideTooltip();
+      closeLightbox();
       if (!flow) {
         mainEl.innerHTML = `<div class="empty">Select a flow from the sidebar.</div>`;
         return;
@@ -592,6 +740,19 @@
         : "";
 
       const cat = flow.category || "main flow";
+      const frames = flow.frames || [];
+      const filmstripHtml = frames.length
+        ? `<div class="filmstrip" id="filmstrip">${frames
+            .map(
+              (fr, i) =>
+                `<button type="button" class="frame-card" data-frame-src="./ui/${escapeHtml(fr.src)}" data-frame-caption="${i + 1}. ${escapeHtml(fr.caption)}">
+                  <img src="./ui/${escapeHtml(fr.src)}" alt="${escapeHtml(fr.caption)}" loading="lazy" />
+                  <div class="frame-caption">${i + 1}. ${escapeHtml(fr.caption)}</div>
+                </button>`
+            )
+            .join("")}</div>`
+        : "";
+
       mainEl.innerHTML = `
         <div class="flow-header">
           <div class="suite-crumb">${escapeHtml(flow.suiteTitle)} · ${Number(flow.event_count) || 0} hops · <span class="cat-badge ${categoryClass(cat)}">${escapeHtml(cat)}</span></div>
@@ -608,8 +769,18 @@
           </div>
           ${stagesHtml}
         </div>
+        ${filmstripHtml}
         <div class="diagram-card" id="diagram-card"></div>
       `;
+
+      const filmstripEl = document.getElementById("filmstrip");
+      if (filmstripEl) {
+        filmstripEl.querySelectorAll("[data-frame-src]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            openLightbox(btn.dataset.frameSrc, btn.dataset.frameCaption);
+          });
+        });
+      }
 
       const card = document.getElementById("diagram-card");
       const stagesBar = document.getElementById("stages-bar");
@@ -710,42 +881,125 @@
       renderMain(flow);
     }
 
-    async function init() {
-      try {
-        const res = await fetch("./backend/flows.json");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        allSuites = data.suites || [];
-        flowIndex.clear();
+    function renderModeTabs() {
+      if (datasets.size <= 1) {
+        modeTabsEl.hidden = true;
+        return;
+      }
+      modeTabsEl.hidden = false;
+      const labels = { ui: "UI Storyboards", backend: "Backend Flows" };
+      modeTabsEl.innerHTML = ["ui", "backend"]
+        .filter((k) => datasets.has(k))
+        .map(
+          (k) =>
+            `<button type="button" class="mode-tab ${activeMode === k ? "active" : ""}" data-mode="${k}">${labels[k]}</button>`
+        )
+        .join("");
+      modeTabsEl.querySelectorAll("[data-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (btn.dataset.mode === activeMode) return;
+          activeMode = btn.dataset.mode;
+          activeCategory = activeMode === "ui" ? "main flow" : "all";
+          activateDataset(activeMode, null, true);
+        });
+      });
+    }
+
+    function activateDataset(mode, preferredId = null, updateHash = false) {
+      const data = datasets.get(mode);
+      if (!data) return;
+      allSuites = data.suites || [];
+      flowIndex.clear();
+      for (const suite of allSuites) {
+        for (const flow of suite.flows) {
+          flowIndex.set(flow.id, { ...flow, suiteTitle: suite.title });
+        }
+      }
+      const kindLabel = mode === "ui" ? "UI storyboards" : "backend flows";
+      summaryEl.textContent = `${data.flow_count} ${kindLabel} across ${data.suite_count} suites`;
+      renderModeTabs();
+      renderCategoryFilters();
+
+      const firstMatching = (() => {
         for (const suite of allSuites) {
           for (const flow of suite.flows) {
-            flowIndex.set(flow.id, { ...flow, suiteTitle: suite.title });
+            const cat = flow.category || "main flow";
+            if (activeCategory === "all" || cat === activeCategory) return flow.id;
           }
         }
-        summaryEl.textContent = `${data.flow_count} backend flows across ${data.suite_count} suites`;
+        return allSuites[0]?.flows[0]?.id ?? null;
+      })();
 
-        const hashId = readHashId();
-        const initialId = flowIndex.has(hashId)
-          ? hashId
-          : (allSuites[0]?.flows[0]?.id ?? null);
-
-        renderCategoryFilters();
-        renderNav();
-        if (initialId) {
-          selectFlow(initialId, false);
-        } else {
-          renderMain(null);
-        }
-      } catch (err) {
-        summaryEl.textContent = "Failed to load flows";
-        mainEl.innerHTML = `<div class="empty">Could not load <code>./backend/flows.json</code>: ${escapeHtml(err.message)}</div>`;
+      const initialId = preferredId && flowIndex.has(preferredId)
+        ? preferredId
+        : firstMatching;
+      renderNav(searchEl.value);
+      if (initialId) {
+        selectFlow(initialId, updateHash);
+      } else {
+        renderMain(null);
       }
+    }
+
+    function navigateToHash(hashId) {
+      const uiData = datasets.get("ui");
+      const backendData = datasets.get("backend");
+      if (backendData && backendData.suites?.some((s) => s.flows?.some((f) => f.id === hashId))) {
+        activeMode = "backend";
+        activeCategory = "all";
+        activateDataset("backend", hashId, false);
+        return true;
+      }
+      if (uiData && uiData.suites?.some((s) => s.flows?.some((f) => f.id === hashId))) {
+        activeMode = "ui";
+        activeCategory = "all";
+        activateDataset("ui", hashId, false);
+        return true;
+      }
+      return false;
+    }
+
+    async function fetchOptional(url) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      }
+    }
+
+    async function init() {
+      const [uiData, backendData] = await Promise.all([
+        fetchOptional("./ui/flows.json"),
+        fetchOptional("./backend/flows.json"),
+      ]);
+      if (uiData) datasets.set("ui", uiData);
+      if (backendData) datasets.set("backend", backendData);
+
+      if (!datasets.size) {
+        summaryEl.textContent = "Failed to load flows";
+        mainEl.innerHTML = `<div class="empty">Could not load <code>./ui/flows.json</code> or <code>./backend/flows.json</code>.</div>`;
+        return;
+      }
+
+      const hashId = readHashId();
+      if (hashId && navigateToHash(hashId)) return;
+
+      if (uiData) {
+        activeMode = "ui";
+        activeCategory = "main flow";
+      } else {
+        activeMode = "backend";
+        activeCategory = "all";
+      }
+      activateDataset(activeMode, null, false);
     }
 
     searchEl.addEventListener("input", () => renderNav(searchEl.value));
     window.addEventListener("hashchange", () => {
       const hashId = readHashId();
-      if (flowIndex.has(hashId)) selectFlow(hashId, false);
+      if (hashId) navigateToHash(hashId);
     });
 
     init();

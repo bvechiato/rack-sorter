@@ -143,7 +143,33 @@ def classify_flow(test_name: str, stages: list[dict[str, Any]]) -> str:
     return "main flow"
 
 
+FRIENDLY_TEST_TITLES = {
+    "test_analyze_returns_a_token_and_analysis": "Analyze reference photo and create session",
+    "test_analyze_in_keyword_mode_skips_the_native_upload": "Skip Vinted image upload when keyword seed mode is enabled",
+    "test_analyze_native_upload_failure_is_best_effort": "Continue analysis cleanly if Vinted image upload fails",
+    "test_analyze_requires_a_file": "Reject photo analysis request when no file is uploaded",
+    "test_fetch_initial_native_orders_by_vinted_score_and_persists_the_full_pool": "Image search ranks by Vinted similarity and saves pool",
+    "test_fetch_initial_falls_back_to_keyword_when_native_fails": "Fall back to keyword search when Vinted image search fails",
+    "test_search_keyword_mints_a_token_without_an_upload": "Keyword-only search creates session and saves pool",
+    "test_fetch_initial_uses_the_keyword_scraper_in_keyword_seed_mode": "Use keyword scraper when keyword seed mode is enabled",
+    "test_keyword_catalog_non_200_returns_502": "Return 502 error when Vinted keyword catalog blocks request",
+    "test_session_endpoints_reject_a_missing_or_unknown_token": "Reject requests with missing or unknown session token (401)",
+    "test_fetch_initial_rejects_a_session_without_an_upload": "Reject image search on a keyword-only session (401)",
+    "test_stale_query_returns_404": "Return 404 when session points to a missing query",
+    "test_fetch_initial_validates_required_fields": "Reject image search with missing required fields (422)",
+    "test_rerank_persists_feedback_and_returns_the_reranked_pool": "Rating an item saves feedback and reranks results",
+    "test_trait_feedback_runs_the_trait_lane": "Trait adjustment steers results along physical trait lane",
+    "test_first_fetch_more_reuses_the_pool_then_pages_two_to_four": "Fetch-more reuses initial pool first, then loads pages 2–4",
+    "test_undo_removes_the_last_event_without_fetching": "Undo removes last rating and reranks without fetching",
+    "test_feedback_last_previews_the_most_recent_event": "Preview most recent rating for undo",
+    "test_trait_profile_returns_pool_axes": "Load trait-axis debug radar for pool and item",
+    "test_tokens_are_isolated_between_sessions": "Isolate ratings and undo history between different sessions",
+}
+
+
 def humanize_test_name(name: str) -> str:
+    if name in FRIENDLY_TEST_TITLES:
+        return FRIENDLY_TEST_TITLES[name]
     stem = name.removeprefix("test_")
     words = stem.replace("_", " ").strip()
     return words[:1].upper() + words[1:] if words else name

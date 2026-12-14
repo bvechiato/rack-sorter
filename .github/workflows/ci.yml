@@ -95,8 +95,10 @@ jobs:
       - name: Install Playwright Chromium (with system deps)
         run: npx playwright install --with-deps chromium
 
-      - name: Browser E2E (Playwright + mocked app API)
-        run: npm run test:e2e
+      - name: Browser E2E (Playwright + mocked app API) & verify UI storyboards
+        run: |
+          RS_EMIT_UI_FLOWS=/tmp/ui-flows npm run test:e2e
+          node -e "const fs=require('fs'), d=JSON.parse(fs.readFileSync('/tmp/ui-flows/flows.json','utf8')); if(!(d.flow_count>0)) throw new Error('no UI flows'); for(const s of d.suites) for(const f of s.flows) if(!f.frames.length) throw new Error('missing frames: '+f.id);"
 
       - name: Upload test artifacts
         if: ${{ !cancelled() }}

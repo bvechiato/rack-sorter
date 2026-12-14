@@ -97,7 +97,7 @@ def test_collector_writes_mmd_files_and_manifest(tmp_path):
     assert manifest["suite_count"] == 1
     assert manifest["flow_count"] == 1
     flow = manifest["suites"][0]["flows"][0]
-    assert flow["title"] == "Analyze requires a file"
+    assert flow["title"] == "Reject photo analysis request when no file is uploaded"
     assert (tmp_path / flow["mmd_path"]).exists()
     assert humanize_test_name("test_undo_removes_last") == "Undo removes last"
     assert humanize_suite_name("test_search_journeys") == "Initial search"
