@@ -1,6 +1,7 @@
 import logging
 import os
 
+from dtos import SearchItem
 from model.repository.constants import UPLOADS_PATH
 from model.repository.query import get_query_by_upload_id
 from model.repository.search_items import get_items_by_query_id
@@ -21,12 +22,12 @@ def get_upload_bytes_by_id(upload_id: int) -> bytes:
         return file.read()
 
 
-def get_results_by_query_id(query_id: int) -> list[dict]:
+def get_results_by_query_id(query_id: int) -> list[SearchItem]:
     logger.info("Loading results for query %s", query_id)
     return get_items_by_query_id(query_id)
 
 
-def get_results_by_upload_id(upload_id: int) -> list[dict]:
+def get_results_by_upload_id(upload_id: int) -> list[SearchItem]:
     query_dto = get_query_by_upload_id(upload_id)
 
     query_id = query_dto.id

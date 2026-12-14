@@ -16,8 +16,8 @@ class SearchItem:
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> "SearchItem":
-        title = d.get("title")
-        url = d.get("url")
+        title = d.get("title", "")
+        url = d.get("url", "")
         image_url = d.get("image_url")
         embedding = d.get("embedding")
         clip_embedding = d.get("clip_embedding")
@@ -32,7 +32,7 @@ class SearchItem:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        base = {"title": self.title, "url": self.url}
+        base: dict[str, Any] = {"title": self.title, "url": self.url}
         if self.image_url is not None:
             base["image_url"] = self.image_url
         if self.embedding is not None:

@@ -34,9 +34,9 @@ def apply_trait_modifiers(
     # Last-write-wins per (item_url, concept).
     latest: dict[tuple[str, str], RerankFeedback] = {}
     for fb in trait_feedback:
-        key = (fb.item_url, (fb.concept or "").strip().lower())
-        latest.pop(key, None)
-        latest[key] = fb
+        dedupe_key = (fb.item_url, (fb.concept or "").strip().lower())
+        latest.pop(dedupe_key, None)
+        latest[dedupe_key] = fb
     events = list(latest.values())
     stats["superseded"] = len(trait_feedback) - len(events)
     stats["events"] = len(events)

@@ -50,6 +50,9 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Typecheck (mypy)
+        run: python -m mypy .
+
       - name: Dead code check (vulture)
         run: python -m vulture
 

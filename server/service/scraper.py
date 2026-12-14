@@ -32,11 +32,13 @@ def build_query_params(request, include_keyword: bool = True) -> str:
     from service.static.CONSTANTS import COLOUR_MAP, VINTED_CATEGORY_MAP
 
     catalog_id = VINTED_CATEGORY_MAP.get(request.selectedCategory, "")
-    colour_ids = []
+    colour_ids: list[str] = []
     for c_name in request.selectedColors.split(","):
         # "Clear" is the client's "no colour filter" sentinel, not a real Vinted colour.
-        if c_name in COLOUR_MAP and c_name != "Clear":
-            colour_ids.extend(COLOUR_MAP.get(c_name))
+        if c_name != "Clear":
+            mapped = COLOUR_MAP.get(c_name)
+            if mapped:
+                colour_ids.extend(mapped)
 
     params = []
     if include_keyword:

@@ -88,9 +88,10 @@ def _encode_candidate(item: SearchItem) -> np.ndarray:
     from service.identifier import get_single_clip_embedding
     from service.rank import fetch_image_bytes_from_url
 
-    if not getattr(item, "image_url", None):
+    image_url = getattr(item, "image_url", None)
+    if not image_url:
         raise ValueError("missing image_url")
-    image_bytes = fetch_image_bytes_from_url(item.image_url)
+    image_bytes = fetch_image_bytes_from_url(image_url)
     if image_bytes is None:
         raise ValueError("image download failed")
 

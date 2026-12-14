@@ -6,6 +6,15 @@ line-length = 120
 select = ["E", "F", "I", "W", "B", "SIM", "UP"]
 ignore = ["E501"]
 
+[tool.mypy]
+python_version = "3.11"
+explicit_package_bases = true
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+exclude = ["migrations/", "tests/", "\\.venv/"]
+
 [tool.vulture]
 min_confidence = 60
 paths = ["api", "model", "service", "config.py", "dtos.py", "main.py", "vulture_whitelist.py"]
