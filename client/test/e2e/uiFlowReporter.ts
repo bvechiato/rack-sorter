@@ -88,7 +88,8 @@ const FRIENDLY_TITLES: Record<string, string> = {
   // Rating, undo, trait sheet, style strip
   'Less like this -> one rerank': 'Rate an item "Less like this" to rerank results',
   'More like this -> one rerank; sheet closes; order updates; busy': 'Rate an item "More like this" to rerank results',
-  'ratings until new results; every 3rd pulls one page (fetch_more)': 'Every 3rd rating loads a fresh page of results',
+  'background fetch_more on 2nd rating; 3rd rerank refreshes with new results': 'Prefetch more results in the background and surface them on the next rating',
+  'failed background fetch_more never blocks or breaks a rating': 'Ignore background fetch-more errors without blocking or breaking ratings',
   'Undo: preview -> confirm/cancel -> undo request -> rerank no fetch -> one slot returned': 'Undo the last rating with confirmation preview',
   'feedback/last 404 safe; no undo when none': 'Disable Undo button when no ratings have been made yet',
   'applied picks restored on reopen': 'Previously applied trait picks stay selected when reopening item',
@@ -102,7 +103,7 @@ const FRIENDLY_TITLES: Record<string, string> = {
   'analyzing in-progress; single-flight; disabled; then settles': 'Show analyzing state and prevent duplicate actions until ready',
   'late upload does not overwrite keyword session / no race': 'Ignore late photo analysis if user already started keyword search',
   'loading screen while scraping; results when ready': 'Transition from loading screen to results grid once ready',
-  'reranking/fetching-more busy; cards disabled; settles': 'Disable item cards while reranking or loading more results',
+  'reranking busy; cards disabled; settles': 'Disable item cards while reranking until results settle',
   // Error handling
   'GET /feedback/last 404 safe; profile failure non-blocking': 'Handle missing undo history and trait-profile errors gracefully',
   'image search failure -> setup + toast': 'Return to setup with error toast if image search fails',

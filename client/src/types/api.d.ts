@@ -112,6 +112,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/fetch_more": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch More
+         * @description Append one extra catalogue page to the session's stored pool.
+         */
+        post: operations["fetch_more_fetch_more_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trait-profile": {
         parameters: {
             query?: never;
@@ -233,11 +253,6 @@ export interface components {
         BatchRerankRequest: {
             /** Feedback */
             feedback: components["schemas"]["FeedbackEvent"][];
-            /**
-             * Fetch More
-             * @default true
-             */
-            fetch_more: boolean;
         };
         /** Body_analyze_anchor_image_analyze_post */
         Body_analyze_anchor_image_analyze_post: {
@@ -285,6 +300,16 @@ export interface components {
             maxPrice: string;
             /** Selectedconditions */
             selectedConditions: string;
+        };
+        /**
+         * FetchMoreResponse
+         * @description Result of pulling one extra catalogue page into a session's stored pool.
+         */
+        FetchMoreResponse: {
+            /** Added */
+            added: number;
+            /** Exhausted */
+            exhausted: boolean;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -336,11 +361,6 @@ export interface components {
             feedback_type: "MORE" | "LESS";
             /** Concept */
             concept?: ("sleeves" | "neckline" | "length" | "pattern" | "fit") | null;
-            /**
-             * Fetch More
-             * @default true
-             */
-            fetch_more: boolean;
         };
         /**
          * SessionResponse
@@ -376,14 +396,11 @@ export interface components {
                 [key: string]: number;
             } | null;
         };
-        /** UndoFeedbackRequest */
-        UndoFeedbackRequest: {
-            /**
-             * Fetch More
-             * @default false
-             */
-            fetch_more: boolean;
-        };
+        /**
+         * UndoFeedbackRequest
+         * @description Empty body kept for wire compatibility with POST /undo_feedback.
+         */
+        UndoFeedbackRequest: Record<string, never>;
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -582,6 +599,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fetch_more_fetch_more_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Session-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FetchMoreResponse"];
                 };
             };
             /** @description Validation Error */

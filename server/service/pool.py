@@ -1,16 +1,17 @@
 """Append the next catalogue page to an existing search pool.
 
-Feedback is more useful when it can promote items the user has not seen yet: every
-`/rerank` pulls one more Vinted page and merges it into the query's pool before
-scoring. The scrape is deliberately fail-soft at the call site — losing the feedback
-would be worse than skipping a page.
+Feedback is more useful when it can promote items the user has not seen yet:
+`/fetch_more` pulls one more Vinted page in the background and merges it into the
+query's pool so subsequent `/rerank` calls can surface unseen listings immediately.
+The scrape is deliberately fail-soft at the call site — a slow or failed prefetch
+must never block or break a rating.
 """
 
 import logging
 import threading
 from collections.abc import Collection
 
-from dtos import SearchItem
+from dtos import FetchMoreResult, SearchItem
 from model.repository.query import get_query_by_id
 from model.repository.search_items import get_item_urls_for_query, insert_search_items
 from model.repository.session import get_page_state_by_query_id, set_page_state_for_query_id
@@ -62,20 +63,29 @@ def should_skip_first_fetch(query_id: int) -> bool:
     return True
 
 
-def fetch_more_for_query(query_id: int) -> int:
-    """Fetch and persist one more catalogue page. Returns the number of new items."""
-    with _lock_for(query_id):
+def fetch_more_for_query(query_id: int) -> FetchMoreResult:
+    """Fetch and persist one more catalogue page.
+
+    Non-blocking per-query lock: if a fetch is already running for this query,
+    return immediately so overlapping background calls do not stack up.
+    """
+    lock = _lock_for(query_id)
+    if not lock.acquire(blocking=False):
+        logger.info("Fetch-more already in flight for query %s; skipping", query_id)
+        return FetchMoreResult(added=0, exhausted=False)
+    try:
         query = get_query_by_id(query_id)
         if not query.query_params:
             logger.warning("Fetch-more skipped for query %s: no stored query params", query_id)
-            return 0
+            return FetchMoreResult(added=0, exhausted=True)
 
         cursor, skipped = get_page_state_by_query_id(query_id)
         page = cursor + 1
         if page > MAX_PAGE:
             logger.info("Fetch-more exhausted for query %s at page cap %s", query_id, MAX_PAGE)
-            return 0
+            return FetchMoreResult(added=0, exhausted=True)
 
+        exhausted = page >= MAX_PAGE
         params = f"{query.query_params}&page={page}"
         # The stored params identify the seed source: native image search or the
         # deprecated keyword scraper. Neither path changes the page cursor or merge.
@@ -89,7 +99,9 @@ def fetch_more_for_query(query_id: int) -> int:
                     native_page.total_pages,
                 )
                 set_page_state_for_query_id(query_id, page, skipped)
-                return 0
+                return FetchMoreResult(added=0, exhausted=True)
+            if native_page.total_pages is not None and page >= native_page.total_pages:
+                exhausted = True
             scraped = native_page.items
         else:
             scraped = scrape_vinted_pool(params)
@@ -108,11 +120,13 @@ def fetch_more_for_query(query_id: int) -> int:
 
         if not fresh:
             set_page_state_for_query_id(query_id, page, skipped)
-            return 0
+            return FetchMoreResult(added=0, exhausted=exhausted)
 
         with timed(logger, "fetch_more rank_and_insert", fresh=len(fresh)):
             processed = process_and_rank_pool(fresh, upload_id=query.upload_id, keyword_mode=query.upload_id is None)
             insert_search_items(query.id, processed)
         set_page_state_for_query_id(query_id, page, skipped)
         logger.info("Fetch-more appended %s items to query %s", len(processed), query.id)
-        return len(processed)
+        return FetchMoreResult(added=len(processed), exhausted=exhausted)
+    finally:
+        lock.release()

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from api.models import FetchInitialRequest, FetchInitialResponse, KeywordSearchRequest
 from api.routes import search
 from api.tokens import hash_token
-from dtos import QueryDTO, SearchItem, SessionDTO
+from dtos import FetchMoreResult, QueryDTO, SearchItem, SessionDTO
 from main import app
 from model.repository.session import UnknownTokenError
 
@@ -146,8 +146,8 @@ def test_feedback_uses_the_query_row_anchor(monkeypatch):
     _stub_query(monkeypatch)
     seen = {}
 
-    def fake_apply(query_id, feedback, fetch_more, *, upload_id=None, schedule_clip_backfill=None):
-        seen.update(query_id=query_id, upload_id=upload_id, fetch_more=fetch_more)
+    def fake_apply(query_id, feedback, *, upload_id=None):
+        seen.update(query_id=query_id, upload_id=upload_id)
         return FetchInitialResponse(pool=[], query_id=query_id)
 
     monkeypatch.setattr(search, "apply_feedback_and_rerank", fake_apply)
@@ -159,7 +159,7 @@ def test_feedback_uses_the_query_row_anchor(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert seen == {"query_id": 7, "upload_id": None, "fetch_more": True}
+    assert seen == {"query_id": 7, "upload_id": None}
 
 
 def test_batch_rerank_and_undo_resolve_the_same_query_row(monkeypatch):
@@ -167,8 +167,8 @@ def test_batch_rerank_and_undo_resolve_the_same_query_row(monkeypatch):
     _stub_query(monkeypatch)
     seen = {}
 
-    def fake_apply(query_id, feedback, fetch_more, *, upload_id=None, schedule_clip_backfill=None):
-        seen["apply"] = (query_id, upload_id, fetch_more)
+    def fake_apply(query_id, feedback, *, upload_id=None):
+        seen["apply"] = (query_id, upload_id)
         return FetchInitialResponse(pool=[], query_id=query_id)
 
     def fake_undo(query_id, upload_id=None):
@@ -187,8 +187,26 @@ def test_batch_rerank_and_undo_resolve_the_same_query_row(monkeypatch):
 
     assert batch.status_code == 200
     assert undo.status_code == 200
-    assert seen["apply"] == (7, None, True)
+    assert seen["apply"] == (7, None)
     assert seen["undo"] == (7, None)
+
+
+def test_fetch_more_returns_added_and_exhausted(monkeypatch):
+    _stub_session(monkeypatch, _session(query_id=7))
+    _stub_query(monkeypatch)
+    seen = {}
+
+    def fake_fetch_more(query_id, *, schedule_clip_backfill=None):
+        seen["query_id"] = query_id
+        return FetchMoreResult(added=12, exhausted=False)
+
+    monkeypatch.setattr(search, "fetch_more_pool", fake_fetch_more)
+
+    response = client.post("/fetch_more", headers=HEADERS)
+
+    assert response.status_code == 200
+    assert response.json() == {"added": 12, "exhausted": False}
+    assert seen == {"query_id": 7}
 
 
 def test_trait_profile_forwards_item_url(monkeypatch):
@@ -221,7 +239,7 @@ def test_session_tokens_are_isolated(monkeypatch):
     monkeypatch.setattr(search, "get_query_by_id", lambda query_id: QueryDTO(id=query_id, search_keyword="blue"))
     seen = {}
 
-    def fake_apply(query_id, feedback, fetch_more, *, upload_id=None, schedule_clip_backfill=None):
+    def fake_apply(query_id, feedback, *, upload_id=None):
         seen.setdefault("queries", []).append(query_id)
         return FetchInitialResponse(pool=[], query_id=query_id)
 
@@ -293,6 +311,7 @@ def missing_session(monkeypatch):
 _SESSION_ENDPOINTS = [
     ("post", "/rerank", "json"),
     ("post", "/rerank_batch", "json"),
+    ("post", "/fetch_more", "json"),
     ("post", "/undo_feedback", "json"),
     ("get", "/feedback/last", "params"),
     ("get", "/trait-profile", "params"),

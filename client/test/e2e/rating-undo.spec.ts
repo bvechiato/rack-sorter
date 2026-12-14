@@ -1,8 +1,6 @@
 import { test, expect } from './fixtures';
 import { keywordSearch, openFirstCard } from './flow';
 
-const FETCH_EVERY = 3;
-
 test.describe('Step 6: rating + undo', () => {
   test('More like this -> one rerank; sheet closes; order updates; busy', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
@@ -14,7 +12,7 @@ test.describe('Step 6: rating + undo', () => {
     const feedback = body.feedback as Array<Record<string, unknown>>;
     expect(feedback[0].feedback_type).toBe('MORE');
     expect(feedback[0].concept).toBeNull();
-    expect(body.fetch_more).toBe(false); // first rating: no extra page
+    expect(mockApi.requestsTo('fetchMore').length).toBe(0); // first rating: no background fetch
   });
 
   test('Less like this -> one rerank', async ({ page, mockApi }) => {
@@ -26,9 +24,9 @@ test.describe('Step 6: rating + undo', () => {
     expect(feedback[0].feedback_type).toBe('LESS');
   });
 
-  test(`ratings until new results; every ${FETCH_EVERY}rd pulls one page (fetch_more)`, async ({ page, mockApi }) => {
+  test('background fetch_more on 2nd rating; 3rd rerank refreshes with new results', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
-    await expect(page.getByText(/ratings until new results/)).toBeVisible();
+    await expect(page.getByText('3 ratings until new results')).toBeVisible();
 
     async function rateOnce() {
       await page.locator('.product-card').first().click();
@@ -36,12 +34,42 @@ test.describe('Step 6: rating + undo', () => {
       await expect(page.locator('.trait-sheet')).toHaveCount(0);
     }
 
-    await rateOnce(); // 1
-    await rateOnce(); // 2
-    await rateOnce(); // 3rd -> fetch_more true
-    await expect.poll(() => mockApi.requestsTo('rerankBatch').length).toBe(3);
-    const third = mockApi.requestsTo('rerankBatch')[2].body as Record<string, unknown>;
-    expect(third.fetch_more).toBe(true);
+    await rateOnce(); // 1st rating: no background fetch yet
+    expect(mockApi.requestsTo('fetchMore').length).toBe(0);
+
+    await rateOnce(); // 2nd rating: fires background POST /fetch_more in parallel
+    await expect.poll(() => mockApi.requestsTo('fetchMore').length).toBe(1);
+
+    // Hold the 3rd rerank briefly so we can verify the status text describes what's happening.
+    let releaseRerank!: () => void;
+    const gate = new Promise<void>(resolve => { releaseRerank = resolve; });
+    await mockApi.override('rerankBatch', async route => {
+      await gate;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ pool: [], token: 'rs_e2e_session' }) });
+    });
+
+    await page.locator('.product-card').first().click();
+    await page.getByRole('button', { name: 'More like this' }).click();
+    await expect(page.getByText('Refreshing with new results…')).toBeVisible();
+    releaseRerank();
+    await expect(page.getByText('Refreshing with new results…')).toHaveCount(0);
+  });
+
+  test('failed background fetch_more never blocks or breaks a rating', async ({ page, mockApi }) => {
+    await keywordSearch(page, 'striped');
+    await mockApi.fail('fetchMore', 503, { detail: 'vinted unavailable' });
+
+    async function rateOnce() {
+      await page.locator('.product-card').first().click();
+      await page.getByRole('button', { name: 'More like this' }).click();
+      await expect(page.locator('.trait-sheet')).toHaveCount(0);
+    }
+
+    await rateOnce();
+    await rateOnce(); // triggers failing POST /fetch_more
+    await expect.poll(() => mockApi.requestsTo('fetchMore').length).toBe(1);
+    await expect(page.locator('.toast-error')).toHaveCount(0);
+    await expect(page.locator('.product-card').first()).toBeVisible();
   });
 
   test('Undo: preview -> confirm/cancel -> undo request -> rerank no fetch -> one slot returned', async ({ page, mockApi }) => {

@@ -2,6 +2,7 @@ import { components } from './types/api';
 
 type AnalyseAnchorImageResponse = components['schemas']['AnalyseAnchorImageResponse'];
 type FetchInitialRequest = components['schemas']['FetchInitialRequest'];
+type FetchMoreResponse = components['schemas']['FetchMoreResponse'];
 type KeywordSearchRequest = components['schemas']['KeywordSearchRequest'];
 type SessionResponse = components['schemas']['SessionResponse'];
 type TraitProfileResponse = components['schemas']['TraitProfileResponse'];
@@ -51,9 +52,12 @@ export function searchKeyword(data: KeywordSearchRequest): Promise<SessionRespon
 }
 
 export function rerankBatch(data: BatchRerankRequest, sessionToken: string): Promise<SessionResponse> {
-  // One request for every queued pick: the server fetches one page and reranks once,
-  // so the grid updates a single time.
+  // One request for every queued pick: the server reranks once so the grid updates a single time.
   return post<SessionResponse>('/rerank_batch', data, sessionToken);
+}
+
+export function fetchMore(sessionToken: string): Promise<FetchMoreResponse> {
+  return post<FetchMoreResponse>('/fetch_more', {}, sessionToken);
 }
 
 export async function fetchTraitProfile(

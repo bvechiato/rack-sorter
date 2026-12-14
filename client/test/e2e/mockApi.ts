@@ -21,6 +21,7 @@ import {
 export type Endpoint =
   | 'analyze'
   | 'fetchInitial'
+  | 'fetchMore'
   | 'searchKeyword'
   | 'rerank'
   | 'rerankBatch'
@@ -56,6 +57,7 @@ interface RouteSpec {
 const ROUTES: Record<Endpoint, RouteSpec> = {
   analyze: { method: 'POST', pattern: '**/analyze' },
   fetchInitial: { method: 'POST', pattern: '**/fetch_initial' },
+  fetchMore: { method: 'POST', pattern: '**/fetch_more' },
   searchKeyword: { method: 'POST', pattern: '**/search_keyword' },
   rerankBatch: { method: 'POST', pattern: '**/rerank_batch' },
   rerank: { method: 'POST', pattern: '**/rerank' },
@@ -72,6 +74,7 @@ function json(route: Route, body: unknown, status = 200): Promise<void> {
 interface MockOverrides {
   analyze?: RouteHandler;
   fetchInitial?: RouteHandler;
+  fetchMore?: RouteHandler;
   searchKeyword?: RouteHandler;
   rerank?: RouteHandler;
   rerankBatch?: RouteHandler;
@@ -148,6 +151,8 @@ function defaultHandler(endpoint: Endpoint): RouteHandler {
         const sessionToken = request.headers['x-session-token'] ?? SESSION_TOKEN;
         return json(route, cannedPoolResponse(sessionToken));
       }
+      case 'fetchMore':
+        return json(route, { added: 5, exhausted: false });
       case 'searchKeyword':
         return json(route, cannedPoolResponse(SESSION_TOKEN));
       case 'rerank':

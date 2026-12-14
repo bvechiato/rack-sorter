@@ -205,8 +205,6 @@ def summarize_http_request(
     if files:
         hints.append("image")
     if isinstance(json_body, dict):
-        if json_body.get("fetch_more"):
-            hints.append("fetch_more=true")
         if json_body.get("concept"):
             hints.append(f"concept={json_body['concept']}")
         if json_body.get("aesthetic"):
@@ -244,6 +242,11 @@ def summarize_http_response(response: Any) -> str:
             hints.append(f"axes ({data['count']} items)")
         elif "feedback_type" in data:
             hints.append(f"last={data['feedback_type']}")
+        elif "added" in data and "exhausted" in data:
+            label = f"+{data['added']} items"
+            if data["exhausted"]:
+                label += ", exhausted"
+            hints.append(label)
     suffix = f" ({', '.join(hints)})" if hints else ""
     return f"{status}{suffix}"
 
