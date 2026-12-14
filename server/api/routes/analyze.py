@@ -1,5 +1,6 @@
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
+from api.limits import limit_analyze
 from api.models import AnalyseAnchorImageResponse, AnalyseResponse
 from api.tokens import hash_token, new_token
 from api.validation import read_validated_image
@@ -9,7 +10,7 @@ from service.analysis_flow import analyze_upload
 router = APIRouter()
 
 
-@router.post("/analyze", response_model=AnalyseAnchorImageResponse)
+@router.post("/analyze", response_model=AnalyseAnchorImageResponse, dependencies=[Depends(limit_analyze)])
 async def analyze_anchor_image(file: UploadFile = File(...)):
     # Validate before the broad try/except so 413/415/422 are not masked as 500s.
     contents = await read_validated_image(file)

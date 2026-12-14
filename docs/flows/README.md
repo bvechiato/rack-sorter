@@ -2,7 +2,7 @@
 
 Current system behavior, one visual layer per section. If the code and a diagram disagree, treat that as drift and fix it in the same task. Node colours group layers; detail lives in the decisions under each flow.
 
-Last verified: **2026-12-10** @ working tree on 6c6537d, upload validation and global 2s Vinted spacer
+Last verified: **2026-12-14** @ working tree on 673805b, sliding-window inbound rate limiting on expensive routes
 
 ## System map
 
@@ -107,7 +107,7 @@ flowchart TD
 **Design decisions**
 
 - One image = one upload row; `/analyze` returns an unguessable token and creates the session row that points at it. Upload vectors seed a native search. Suggestions seed category/colours; filters are always open on the setup screen.
-- `/analyze` checks the upload before any models run: allowed types are JPEG/PNG/WebP/GIF (415), bodies over `RS_MAX_UPLOAD_BYTES` (default 10 MB) are rejected (413), and empty or non-image bytes are rejected (422). The multipart body is still spooled to a temp file by the ASGI server before the route runs; request timeouts, rate limits and concurrency bounds remain in `#74`.
+- `/analyze` checks the upload before any models run: allowed types are JPEG/PNG/WebP/GIF (415), bodies over `RS_MAX_UPLOAD_BYTES` (default 10 MB) are rejected (413), and empty or non-image bytes are rejected (422). The multipart body is still spooled to a temp file by the ASGI server before the route runs; request timeouts and concurrency bounds remain in `#74`. Expensive routes are counted against per-IP, per-token and global buckets (see the HTTP surface below).
 - The query image is uploaded to Vinted best-effort and only its id is stored. A failed upload or `RS_SEED_MODE=keyword` sends the next image-mode search down the keyword fallback.
 - Anchor DINO and FashionCLIP vectors are stored. Image bytes are written only with the dev flag `RS_SAVE_UPLOAD_IMAGES`.
 - The two flows are separate endpoints: `/fetch_initial` requires the upload token from `/analyze`; `/search_keyword` has no upload field at all and never calls `/analyze`.
@@ -270,7 +270,7 @@ flowchart TD
 | Method | Path | Handler | Notes |
 | --- | --- | --- | --- |
 | `GET` | `/health` | `routes/health.py` | Liveness. |
-| `POST` | `/analyze` | `routes/analyze.py` | Unauthenticated: validates image type/size/bytes (415/413/422), stores anchor vectors, mints an unguessable token and creates the session row. No rate limit yet (`#74`). |
+| `POST` | `/analyze` | `routes/analyze.py` | Unauthenticated: validates image type/size/bytes (415/413/422), then rate-limited, then stores anchor vectors, mints an unguessable token and creates the session row. |
 | `POST` | `/fetch_initial` | `routes/search.py` | Image only: requires a valid `X-Session-Token` header; resolves the upload from the session; returns the same token and at most 24 items. |
 | `POST` | `/search_keyword` | `routes/search.py` | Keyword only: no upload field; mints a new session token and returns it with at most 24 items. |
 | `POST` | `/rerank` | `routes/search.py` | Legacy single-event rerank; requires `X-Session-Token`; unknown or revoked token → 401. |
@@ -280,7 +280,9 @@ flowchart TD
 | `GET` | `/trait-profile` | `routes/search.py` | Debug projections by session token; needs CLIP vectors. Requires `X-Session-Token`. |
 | `GET` | `/` , `/manifest.json` , `/assets/*` | `main.py` | Built client assets. |
 
-Every session-scoped route requires the `X-Session-Token` header; missing, unknown or revoked tokens → 401. Tokens travel in headers only — never in URLs, query params or logs. Possession of the unguessable token is the authorization (F6): there are no user accounts, no login, and `/analyze` has no rate limit yet (`#74`); it only validates the uploaded image. Feedback, undo and paging are keyed by the session's internal query id; numeric ids are never accepted from the client.
+Every expensive route is checked against three in-process sliding-window buckets before any work runs: per IP, per hashed session token (when the header is present), and global. All buckets are checked atomically, so a rejection spends no slot. `/health` and static assets are exempt. Exceeding any bucket returns `429` with `Retry-After` and a clear `detail`. `/fetch_initial`, `/search_keyword` and reranks with `fetch_more=true` share the `search` bucket and the global `heavy` bucket; `/analyze`, non-fetch reranks, undo and trait profile use their own lighter buckets. `X-Forwarded-For` is ignored unless `RS_TRUST_PROXY_HEADERS=1`; enable it only when a trusted proxy overwrites that header, otherwise clients can spoof it.
+
+Every session-scoped route requires the `X-Session-Token` header; missing, unknown or revoked tokens → 401. Tokens travel in headers only — never in URLs, query params or logs. Possession of the unguessable token is the authorization (F6): there are no user accounts, no login. Feedback, undo and paging are keyed by the session's internal query id; numeric ids are never accepted from the client.
 
 ### External boundaries
 
@@ -298,7 +300,7 @@ Every session-scoped route requires the `X-Session-Token` header; missing, unkno
 | ID | Area | Limitation |
 | --- | --- | --- |
 | **F5** | Feedback & ranking | Page cursor is stored in the `sessions` table and survives a restart, capped at page 4; in-process locks, CLIP/anchor caches and SQLite single-writer remain, so multi-process is still unsupported (`#73`). |
-| **F6** | Security | Enumeration fixed via 160-bit session tokens (`rs_` prefix + 20 CSPRNG bytes, SHA-256 stored at rest); possession of the token is the authorization — no user identity, no login; `/analyze` mints the first token, validates image type/size/bytes before analysis, and still has no rate limit (`#74`). Token sharing shares one session (at most four pages). |
+| **F6** | Security | Enumeration fixed via 160-bit session tokens (`rs_` prefix + 20 CSPRNG bytes, SHA-256 stored at rest); possession of the token is the authorization — no user identity, no login; `/analyze` mints the first token and validates image type/size/bytes. Expensive routes are limited by IP, token hash and global buckets (`429` + `Retry-After`), but there is no per-user concurrency bound yet. Token sharing shares one session (at most four pages). |
 | **F9** | Trait profile | `/trait-profile` fails only when no candidate has CLIP vectors; a missing anchor gives a neutral radar. |
 | **F10** | Search & ranking | CLIP is backfilled after the response; trait/aesthetic/profile requests before completion fall back to on-demand encoding. |
 | **F11** | DINO inference | Default ONNX Runtime int8 backend needs `onnxruntime` + int8 `.onnx` (`/app/data/dinov2-base.int8.onnx`, `RS_DINO_ONNX_PATH`); Docker auto-creates default artifact once on first start into `app-data`, custom paths not auto-created; numeric output is not bit-identical — keep anchor + candidate embeddings on same backend/precision (re-embed once if numerics differ); `RS_DINO_BACKEND=torch` restores original; int8 needs latency + ranking-agreement check. |
@@ -319,7 +321,7 @@ Slow phases log `elapsed=`, including the DINO stages (`rank dino init/decode/te
 
 | Flow | Closest automated coverage |
 | --- | --- |
-| 01 | `test_smoke.py`, `test_upload_validation.py` (413/415/422, no analysis on rejection), `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `test/components/SearchActionBar.test.tsx`, `test/state/commands.test.ts`; E2E `test/e2e/upload.spec.ts`, `test/e2e/upload-lightbox.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/async.spec.ts`, `test/e2e/error.spec.ts`, `test/e2e/mobile.spec.ts`; server `test_smoke.py` (token 401 + cross-session isolation on all session endpoints), server E2E `e2e_tests/test_analyze_journey.py` (token + analysis + upload/clip_tags/session rows, native image id, keyword mode, best-effort upload failure) |
+| 01 | `test_smoke.py`, `test_upload_validation.py` (413/415/422, no analysis on rejection), `test_rate_limits.py` (429 + Retry-After, per-IP/token/global buckets, health exempt), `test_seeding.py`, `test_analysis_flow.py`, `test_seed_flow.py`, `test_native_search.py`; client `test/components/SearchActionBar.test.tsx`, `test/state/commands.test.ts`; E2E `test/e2e/upload.spec.ts`, `test/e2e/upload-lightbox.spec.ts`, `test/e2e/keyword.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/async.spec.ts`, `test/e2e/error.spec.ts`, `test/e2e/mobile.spec.ts`; server `test_smoke.py` (token 401 + cross-session isolation on all session endpoints), server E2E `e2e_tests/test_analyze_journey.py` (token + analysis + upload/clip_tags/session rows, native image id, keyword mode, best-effort upload failure) |
 | 02 | `test_seeding.py`, `test_rank.py`, `test_display.py`, `test_background_clip.py`, `test_native_search.py`, `test_vinted_gate.py` (global spacing, all call sites); client `test/state/commands.test.ts`, `test/App.test.tsx`; E2E `test/e2e/setup.spec.ts`, `test/e2e/search.spec.ts`, `test/e2e/smoke.spec.ts`; server `test_smoke.py` (keyword session mints and returns a token), server E2E `e2e_tests/test_search_journeys.py` (native order + full-pool persistence, native→keyword fallback, keyword-only session, `RS_SEED_MODE=keyword`, keyword 502, 401/404/422 guards) |
 | 03 | `test_pool.py`, `test_feedback_flow.py`, `test_rerank.py`, `test_display.py`; client `test/state/search.test.ts`, `test/state/commands.test.ts`; E2E `test/e2e/rating-undo.spec.ts`, `test/e2e/trait-sheet.spec.ts`, `test/e2e/keyboard-a11y.spec.ts`, `test/e2e/error.spec.ts`; server `test_smoke.py` (missing/invalid/revoked token → 401, two tokens cannot reach each other's feedback), server E2E `e2e_tests/test_feedback_journeys.py` (feedback rows, trait lane, page reuse + pages 2–4 cap, undo without fetch, cross-session isolation) |
 | 04 | `test_traits.py`, `test_aesthetic_scoring.py`, `test_rerank.py`; client `test/state/search.test.ts`; E2E `test/e2e/style-strip.spec.ts`, `test/e2e/trait-sheet.spec.ts` |
