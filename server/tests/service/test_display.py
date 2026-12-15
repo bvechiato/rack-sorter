@@ -1,5 +1,5 @@
 from dtos import SearchItem
-from service.display import DISPLAY_LIMIT, display_items, is_native_query
+from service.feedback.display import DISPLAY_LIMIT, display_items, is_native_query
 
 
 def _item(n: int, score: float | None = None) -> SearchItem:

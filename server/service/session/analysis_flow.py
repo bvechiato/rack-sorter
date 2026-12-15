@@ -3,7 +3,7 @@
 import logging
 
 from service.eval_db import save_user_upload
-from service.seed_flow import prepare_native_seed
+from service.session.seed_flow import prepare_native_seed
 from service.timing import timed
 
 logger = logging.getLogger(__name__)
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 def analyze_upload(contents: bytes, content_type: str) -> tuple[int, dict]:
     """Return the new upload id and its analysis payload."""
     # Local import keeps ML backend wiring out of module import time.
-    from service.ml_backend import get_ml_backend
+    from service.ml.ml_backend.ml_backend import get_ml_backend
 
     backend = get_ml_backend()
     with timed(logger, "analyze total"):

@@ -223,3 +223,47 @@ def test_no_circular_dependencies():
                 lines.append(f"    {src}:{line_list} -> {dst}")
 
     raise AssertionError("\n".join(lines))
+
+
+def test_no_cross_file_private_imports():
+    """A leading underscore means file-local; promote shared helpers to public names."""
+    modules = _discover_modules(SERVER_ROOT)
+    known = set(modules)
+    violations: list[str] = []
+
+    for mod, path in sorted(modules.items()):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                target = _resolve_target(node.module, known)
+                if not target or target == mod:
+                    continue
+                for alias in node.names:
+                    if alias.name.startswith("_") and alias.name != "*":
+                        violations.append(f"  {mod}:{node.lineno} imports private {target}.{alias.name}")
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if "._" in alias.name:
+                        violations.append(f"  {mod}:{node.lineno} imports private {alias.name}")
+
+    assert not violations, "Private helpers may not be imported across modules:\n" + "\n".join(violations)
+
+
+def test_production_modules_stay_small():
+    """A module should have one reason to change; 250 lines is the hard ceiling."""
+    too_big = sorted(
+        (lines, mod)
+        for mod, path in _discover_modules(SERVER_ROOT).items()
+        if (lines := len(path.read_text(encoding="utf-8").splitlines())) > 250
+    )
+    assert not too_big, f"Modules over 250 lines; split by responsibility: {too_big}"
+
+
+def test_no_init_files():
+    """Python 3 namespace packages need no __init__.py; no re-export barrels either."""
+    init_files = sorted(
+        str(path.relative_to(SERVER_ROOT))
+        for path in SERVER_ROOT.rglob("__init__.py")
+        if not PRUNED_DIRS.intersection(path.parts)
+    )
+    assert not init_files, f"Unnecessary __init__.py files: {init_files}"

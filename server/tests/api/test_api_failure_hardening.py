@@ -15,7 +15,7 @@ from api.routes import analyze, search
 from api.tokens import hash_token
 from dtos import FetchMoreResult, QueryDTO, SessionDTO
 from main import app
-from service.session import UnknownTokenError
+from service.session.session import UnknownTokenError
 
 client = TestClient(app)
 
@@ -120,7 +120,7 @@ def test_rerank_batch_rejects_empty_feedback_with_422(monkeypatch):
     ],
 )
 def test_rerank_invalid_feedback_returns_422_and_internal_errors_return_500(monkeypatch, path, payload):
-    from service.feedback_flow import InvalidFeedbackError
+    from service.feedback.feedback_flow import InvalidFeedbackError
 
     _stub_valid_session(monkeypatch)
 
@@ -148,7 +148,7 @@ def test_rerank_invalid_feedback_returns_422_and_internal_errors_return_500(monk
 
 
 def test_trait_profile_empty_pool_returns_404_and_internal_value_error_returns_500(monkeypatch):
-    from service.profile import EmptyTraitProfileError
+    from service.feedback.profile import EmptyTraitProfileError
 
     _stub_valid_session(monkeypatch)
 

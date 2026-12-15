@@ -1,8 +1,8 @@
 """Analysis orchestration: vectors and persistence happen before the native seed upload."""
 
-import service.analysis_flow as flow
-import service.identifier as identifier
-import service.rank as rank
+import service.ml.identifier as identifier
+import service.search.anchor as anchor
+import service.session.analysis_flow as flow
 
 ANALYSIS = {
     "archetype": "dress",
@@ -27,7 +27,7 @@ class _Vector:
 def test_analyze_upload_persists_vectors_then_prepares_native_seed(monkeypatch):
     calls = []
     monkeypatch.setattr(identifier, "extract_tags_from_image", lambda contents: ANALYSIS)
-    monkeypatch.setattr(rank, "process_and_normalise", lambda contents: _Vector())
+    monkeypatch.setattr(anchor, "process_and_normalise", lambda contents: _Vector())
     monkeypatch.setattr(identifier, "get_single_clip_embedding", lambda contents: _Vector())
     monkeypatch.setattr(flow, "save_user_upload", lambda contents, payload, dino, clip: calls.append("saved") or 7)
     monkeypatch.setattr(

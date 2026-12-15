@@ -13,10 +13,13 @@ import pytest
 import torch
 from PIL import Image
 
-import service.identifier as identifier
-import service.native_search as native
-import service.rank as rank
-import service.scraper as scraper
+import service.ml.clip_candidates as clip_candidates
+import service.ml.dino_backend as dino_backend
+import service.ml.identifier as identifier
+import service.ml.image_fetcher as image_fetcher
+import service.search.visual_rank as visual_rank
+import service.vinted.native_search as native
+import service.vinted.scraper as scraper
 from dtos import SearchItem
 
 
@@ -36,14 +39,14 @@ def test_fetch_image_bytes_handles_network_errors_and_timeouts(monkeypatch, capl
         def get(self, url, timeout=3):
             raise TimeoutError(f"timed out fetching {url}")
 
-    monkeypatch.setattr(rank, "get_image_scraper", lambda: _FailingScraper())
+    monkeypatch.setattr(image_fetcher, "get_image_scraper", lambda: _FailingScraper())
     item = SearchItem(
         title="coat", url="https://www.vinted.co.uk/items/1", image_url="https://images1.vinted.net/1.jpg"
     )
 
-    with caplog.at_level(logging.WARNING, logger="service.rank"):
-        assert rank.fetch_image_bytes_from_item(item) is None
-        assert rank.fetch_image_bytes_from_url("https://images1.vinted.net/2.jpg") is None
+    with caplog.at_level(logging.WARNING, logger="service.ml.image_fetcher"):
+        assert image_fetcher.fetch_image_bytes_from_item(item) is None
+        assert image_fetcher.fetch_image_bytes_from_url("https://images1.vinted.net/2.jpg") is None
 
     assert "timed out fetching https://images1.vinted.net/1.jpg" in caplog.text
     assert "timed out fetching https://images1.vinted.net/2.jpg" in caplog.text
@@ -58,14 +61,14 @@ def test_download_images_skips_timeout_item_and_preserves_good_items(monkeypatch
                 raise ConnectionError("connection reset")
             return SimpleNamespace(status_code=200, content=good_bytes)
 
-    monkeypatch.setattr(rank, "get_image_scraper", lambda: _MixedScraper())
+    monkeypatch.setattr(image_fetcher, "get_image_scraper", lambda: _MixedScraper())
     items = [
         SearchItem(title="a", url="u1", image_url="https://images1.vinted.net/a.jpg"),
         SearchItem(title="bad", url="u2", image_url="https://images1.vinted.net/timeout.jpg"),
         SearchItem(title="c", url="u3", image_url="https://images1.vinted.net/c.jpg"),
     ]
 
-    downloaded = rank._download_images(items)
+    downloaded = image_fetcher.download_images(items)
 
     assert [item.url for item, _blob in downloaded] == ["u1", "u3"]
 
@@ -80,9 +83,9 @@ def test_run_dino_skips_single_corrupt_image_without_dropping_batch(monkeypatch,
             n = len(inputs["images"])
             return SimpleNamespace(pooler_output=torch.tensor([[1.0, 0.0]] * n, dtype=torch.float32))
 
-    monkeypatch.setattr(rank, "DINO_BACKEND", "torch")
-    monkeypatch.setattr(rank, "get_dino_processor", lambda: _FakeDinoProcessor())
-    monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeDinoModel())
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "torch")
+    monkeypatch.setattr(dino_backend, "get_dino_processor", lambda: _FakeDinoProcessor())
+    monkeypatch.setattr(dino_backend, "get_dino_model", lambda: _FakeDinoModel())
 
     good_a = SearchItem(title="a", url="u1", image_url="a.jpg")
     corrupt = SearchItem(title="bad", url="u2", image_url="bad.jpg")
@@ -93,8 +96,8 @@ def test_run_dino_skips_single_corrupt_image_without_dropping_batch(monkeypatch,
         (good_c, _valid_png_bytes((0, 0, 255))),
     ]
 
-    with caplog.at_level(logging.WARNING, logger="service.rank"):
-        scored = rank._run_dino(downloaded, np.array([[1.0, 0.0]]))
+    with caplog.at_level(logging.WARNING, logger="service.search.visual_rank"):
+        scored = visual_rank.run_dino(downloaded, np.array([[1.0, 0.0]]))
 
     assert [item.url for item in scored] == ["u1", "u3"]
     assert good_a.embedding == [1.0, 0.0]
@@ -108,12 +111,12 @@ def test_run_dino_handles_all_corrupt_batch(monkeypatch):
         def __call__(self, *, images, return_tensors="pt"):
             raise AssertionError("processor must not be called for an empty decoded batch")
 
-    monkeypatch.setattr(rank, "DINO_BACKEND", "torch")
-    monkeypatch.setattr(rank, "get_dino_processor", lambda: _FakeDinoProcessor())
-    monkeypatch.setattr(rank, "get_dino_model", lambda: object())
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "torch")
+    monkeypatch.setattr(dino_backend, "get_dino_processor", lambda: _FakeDinoProcessor())
+    monkeypatch.setattr(dino_backend, "get_dino_model", lambda: object())
 
     bad = SearchItem(title="bad", url="u-bad", image_url="bad.jpg")
-    assert rank._run_dino([(bad, b"not-an-image")], np.array([[1.0, 0.0]])) == []
+    assert visual_rank.run_dino([(bad, b"not-an-image")], np.array([[1.0, 0.0]])) == []
 
 
 def test_run_clip_skips_corrupt_image_and_continues_after_batch_error(monkeypatch, caplog):
@@ -132,9 +135,9 @@ def test_run_clip_skips_corrupt_image_and_continues_after_batch_error(monkeypatc
             n = len(inputs["images"])
             return torch.tensor([[0.0, 1.0]] * n, dtype=torch.float32)
 
-    monkeypatch.setattr(rank, "CLIP_BATCH_SIZE", 2)
-    monkeypatch.setattr(rank, "get_clip_processor", lambda: _FakeClipProcessor())
-    monkeypatch.setattr(rank, "get_clip_model", lambda: _FlakyClipModel())
+    monkeypatch.setattr(clip_candidates, "CLIP_BATCH_SIZE", 2)
+    monkeypatch.setattr(identifier, "get_clip_processor", lambda: _FakeClipProcessor())
+    monkeypatch.setattr(identifier, "get_clip_model", lambda: _FlakyClipModel())
 
     valid = _valid_png_bytes()
     b1_item = SearchItem(title="b1", url="u1", image_url="1.jpg")
@@ -148,8 +151,8 @@ def test_run_clip_skips_corrupt_image_and_continues_after_batch_error(monkeypatc
         (b2_corrupt, b"<html>oops</html>"),
     ]
 
-    with caplog.at_level(logging.WARNING, logger="service.rank"):
-        rank._run_clip([b1_item, b1_corrupt, b2_good, b2_corrupt], downloaded)
+    with caplog.at_level(logging.WARNING, logger="service.ml.clip_candidates"):
+        clip_candidates.embed_clip_items([b1_item, b1_corrupt, b2_good, b2_corrupt], downloaded)
 
     # Batch 1 had an inference failure (skipped); batch 2 skipped its corrupt image and embedded b2_good.
     assert b1_item.clip_embedding is None
@@ -218,17 +221,17 @@ def test_rank_lazy_loaders_are_thread_safe(monkeypatch):
             session_calls += 1
             return object()
 
-    monkeypatch.setattr(rank, "processor", None)
-    monkeypatch.setattr(rank, "model", None)
-    monkeypatch.setattr(rank, "_ort_session", None)
-    monkeypatch.setattr(rank, "DINO_ONNX_PATH", "/tmp/fake-dino.onnx")
-    monkeypatch.setattr(rank, "AutoImageProcessor", _FakeAutoProcessor)
-    monkeypatch.setattr(rank, "AutoModel", _FakeAutoModel)
+    monkeypatch.setattr(dino_backend, "processor", None)
+    monkeypatch.setattr(dino_backend, "model", None)
+    monkeypatch.setattr(dino_backend, "ort_session", None)
+    monkeypatch.setattr(dino_backend, "DINO_ONNX_PATH", "/tmp/fake-dino.onnx")
+    monkeypatch.setattr(dino_backend, "AutoImageProcessor", _FakeAutoProcessor)
+    monkeypatch.setattr(dino_backend, "AutoModel", _FakeAutoModel)
     monkeypatch.setitem(sys.modules, "onnxruntime", _FakeOrt)
 
-    procs = _call_concurrently(rank.get_dino_processor)
-    models = _call_concurrently(rank.get_dino_model)
-    sessions = _call_concurrently(rank.get_dino_session)
+    procs = _call_concurrently(dino_backend.get_dino_processor)
+    models = _call_concurrently(dino_backend.get_dino_model)
+    sessions = _call_concurrently(dino_backend.get_dino_session)
 
     assert proc_calls == 1
     assert len({id(p) for p in procs}) == 1
@@ -386,13 +389,13 @@ def test_guest_session_closes_on_non_200_and_exception(monkeypatch):
     bad_status_session = _ClosableFakeSession([SimpleNamespace(status_code=403, text="blocked")])
     monkeypatch.setattr(native, "requests", SimpleNamespace(Session=lambda: bad_status_session))
     with pytest.raises(native.NativeSearchError):
-        native._guest_session()
+        native.create_guest_session()
     assert bad_status_session.closed is True
 
     error_session = _ClosableFakeSession([ConnectionError("boom")])
     monkeypatch.setattr(native, "requests", SimpleNamespace(Session=lambda: error_session))
     with pytest.raises(ConnectionError):
-        native._guest_session()
+        native.create_guest_session()
     assert error_session.closed is True
 
 

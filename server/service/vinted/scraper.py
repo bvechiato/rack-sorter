@@ -1,6 +1,6 @@
 """Deprecated keyword-based Vinted scraper.
 
-Native image search (``service.native_search``) is the primary seed source. This
+Native image search (``service.vinted.native_search``) is the primary seed source. This
 module stays intact as the fallback if image uploads stop working, and for
 ``RS_SEED_MODE=keyword``. Do not delete it.
 """
@@ -15,7 +15,7 @@ from curl_cffi import requests
 from fastapi import HTTPException
 
 from dtos import SearchItem
-from service.vinted_gate import throttle
+from service.vinted.vinted_gate import throttle
 
 logger = logging.getLogger(__name__)
 

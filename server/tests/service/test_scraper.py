@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import service.scraper as scraper
+import service.vinted.scraper as scraper
 from dtos import SearchItem
 
 

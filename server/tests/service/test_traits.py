@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 
 from dtos import RerankFeedback, SearchItem
-from service import rerank as rerank_module
-from service import traits
+from service.feedback import rerank as rerank_module
+from service.feedback import traits
 
 AXES = {"sleeves": np.array([1.0, 0.0])}
 # Anchor sits at the neutral point between the two poles.
@@ -37,7 +37,7 @@ def _apply(items, feedback):
 
 def test_trait_axes_cover_the_vocabulary():
     # Build from injected embeddings so the real CLIP model is never loaded.
-    import service.identifier as identifier
+    import service.ml.identifier as identifier
 
     fake = []
     for key in traits.TRAIT_KEYS:
@@ -60,7 +60,7 @@ def test_trait_axes_cover_the_vocabulary():
 
 def test_axis_prompt_polarity_points_at_the_positive_pole():
     # positive prompt is [1,0], negative is [-1,0] -> axis must be [1,0]
-    import service.identifier as identifier
+    import service.ml.identifier as identifier
 
     fake = []
     for _ in traits.TRAIT_KEYS:

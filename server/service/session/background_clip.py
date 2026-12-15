@@ -3,9 +3,9 @@
 import logging
 
 from model.repository.search_items import update_item_clip_embedding
-from service.clip_vectors import CLIP_DIM
-from service.ml_backend import get_ml_backend
-from service.repository import get_results_by_query_id
+from service.ml.clip_vectors import CLIP_DIM
+from service.ml.ml_backend.ml_backend import get_ml_backend
+from service.session.repository import get_results_by_query_id
 from service.timing import timed
 
 logger = logging.getLogger(__name__)

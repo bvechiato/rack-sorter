@@ -1,8 +1,8 @@
 import pytest
 
 from dtos import FetchMoreResult, QueryDTO, SearchItem
-from service import pool
-from service.native_search import NativePage
+from service.feedback import pool
+from service.vinted.native_search import NativePage
 
 
 def _item(url: str) -> SearchItem:

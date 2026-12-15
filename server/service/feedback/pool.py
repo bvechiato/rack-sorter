@@ -16,11 +16,11 @@ from dtos import FetchMoreResult, SearchItem
 from model.repository.query import get_query_by_id
 from model.repository.search_items import get_item_urls_for_query, insert_search_items
 from model.repository.session import get_page_state_by_query_id, set_page_state_for_query_id
-from service.display import is_native_query
-from service.ml_backend import process_and_rank_pool
-from service.native_search import fetch_image_search_page
-from service.scraper import scrape_vinted_pool
+from service.feedback.display import is_native_query
+from service.ml.ml_backend.ml_backend import process_and_rank_pool
 from service.timing import timed
+from service.vinted.native_search import fetch_image_search_page
+from service.vinted.scraper import scrape_vinted_pool
 
 logger = logging.getLogger(__name__)
 

@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from dtos import SearchItem
-from service import background_clip as mod
+from service.session import background_clip as mod
 
 
 def test_backfill_stores_clip_vectors_for_every_downloaded_item(monkeypatch):

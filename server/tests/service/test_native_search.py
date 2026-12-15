@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import service.native_search as native
-from service.seed_mode import get_seed_mode
+import service.vinted.native_search as native
+from service.feedback.seed_mode import get_seed_mode
 
 RSC_HTML = r"""<html><body><script>self.__next_f.push([1,"{\"id\":1,\"productItem\":{\"title\":\"Blue dress\",\"url\":\"/items/1-blue\",\"thumbnailUrl\":\"//images1.vinted.net/1.jpg\"},\"catalogTracking\":{\"contentSource\":\"search_by_image\",\"searchScore\":27.5}},\"id\":2,\"productItem\":{\"title\":\"No score\",\"url\":\"/items/2-plain\",\"thumbnailUrl\":\"https://images1.vinted.net/2.jpg\"},\"catalogTracking\":{\"contentSource\":\"search_by_image\"}},\"pagination\":{\"current_page\":1,\"per_page\":96,\"total_pages\":2}}"]);</script></body></html>"""
 

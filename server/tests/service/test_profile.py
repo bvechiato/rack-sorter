@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from dtos import SearchItem
-from service import anchors, profile
-from service.clip_vectors import CLIP_DIM
+from service.feedback import anchors, profile
+from service.ml.clip_vectors import CLIP_DIM
 
 
 def _axes():
@@ -130,7 +130,7 @@ def test_missing_image_anchor_clip_uses_a_neutral_zero_anchor(monkeypatch, caplo
     monkeypatch.setattr(profile, "trait_anchor", missing_anchor)
     _stub_pool(monkeypatch, _clip_items())
 
-    with caplog.at_level(logging.WARNING, logger="service.profile"):
+    with caplog.at_level(logging.WARNING, logger="service.feedback.profile"):
         result = profile.build_trait_profile(7, upload_id=1)
 
     assert result["count"] == 2

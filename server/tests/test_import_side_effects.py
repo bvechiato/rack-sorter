@@ -200,9 +200,12 @@ def test_server_modules_have_no_import_time_side_effects(tmp_path: Path) -> None
         "api.routes.health",
         "api.routes.search",
         "model.repository.db",
-        "service.identifier",
-        "service.native_search",
-        "service.rank",
+        "service.search.anchor",
+        "service.ml.dino_backend",
+        "service.ml.identifier",
+        "service.ml.image_fetcher",
+        "service.vinted.native_search",
+        "service.search.visual_rank",
     }
     missing = expected_core - set(discovered)
     assert not missing, f"Module discovery missed expected server modules: {sorted(missing)}"

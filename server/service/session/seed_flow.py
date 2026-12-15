@@ -8,11 +8,11 @@ import logging
 
 from dtos import SearchItem
 from model.repository.user_uploads import get_search_by_image_id, set_search_by_image_id
-from service.ml_backend import process_and_rank_pool
-from service.native_search import fetch_image_search_page, upload_query_image
-from service.scraper import build_query_params, scrape_vinted_pool
-from service.seed_mode import get_seed_mode
+from service.feedback.seed_mode import get_seed_mode
+from service.ml.ml_backend.ml_backend import process_and_rank_pool
 from service.timing import timed
+from service.vinted.native_search import fetch_image_search_page, upload_query_image
+from service.vinted.scraper import build_query_params, scrape_vinted_pool
 
 logger = logging.getLogger(__name__)
 

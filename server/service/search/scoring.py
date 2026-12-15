@@ -13,7 +13,7 @@ DINO_DIM = 768
 
 
 def compute_base_visual_scores(items, intent_vector):
-    """Calculates pure spatial cosine similarities between the drift vector and DINO embeddings."""
+    """Score each candidate by visual similarity to the current search intent."""
     scored_items = []
     for item in items:
         try:
@@ -30,7 +30,7 @@ def compute_base_visual_scores(items, intent_vector):
 
 
 def build_intent_vector(anchor_embedding, image_feedback, items=None):
-    """Computes the visual center of mass over raw DINO space."""
+    """Steer the anchor toward liked items and away from disliked ones."""
     if not image_feedback:
         return anchor_embedding.reshape(1, -1)
 

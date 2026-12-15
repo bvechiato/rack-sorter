@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import service.feedback_flow as mod
+import service.feedback.feedback_flow as mod
 from dtos import FetchMoreResult, QueryDTO, RerankFeedback, SearchItem
 
 

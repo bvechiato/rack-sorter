@@ -3,8 +3,8 @@ import pytest
 
 from api.models import FeedbackEvent
 from dtos import RerankFeedback, SearchItem
-from service import aesthetic_scoring, traits
-from service import rerank as rerank_module
+from service.feedback import aesthetic_scoring, traits
+from service.feedback import rerank as rerank_module
 
 # Unit-axis fixture: the injected phrase "formal" embeds along +AXIS; the two pool items
 # project +0.8 / -0.8 on it, so the pool std is 0.8 and z = ±1.
@@ -20,7 +20,7 @@ def _clean_aesthetic_axis_cache():
 
 def _inject_text_embeddings(monkeypatch, phrase_vectors=None):
     """Make every phrase resolve through the injected text encoder (no real model)."""
-    import service.identifier as identifier
+    import service.ml.identifier as identifier
 
     phrase_vectors = phrase_vectors or {}
 

@@ -8,15 +8,15 @@ import numpy as np
 import pytest
 
 import model.repository.feedback as feedback_repo
-import service.aesthetic_scoring as aesthetic_scoring
-import service.clip_vectors as clip_vectors
-import service.feedback_flow as feedback_flow
-import service.pool as pool
-import service.rerank as rerank_module
-import service.scoring as scoring
+import service.feedback.aesthetic_scoring as aesthetic_scoring
+import service.feedback.feedback_flow as feedback_flow
+import service.feedback.pool as pool
+import service.feedback.rerank as rerank_module
+import service.ml.clip_vectors as clip_vectors
+import service.search.scoring as scoring
 from dtos import QueryDTO, RerankFeedback, SearchItem
-from service.clip_vectors import CLIP_DIM
-from service.scoring import DINO_DIM
+from service.ml.clip_vectors import CLIP_DIM
+from service.search.scoring import DINO_DIM
 
 
 def _one_hot(dim: int, index: int) -> list[float]:
@@ -233,7 +233,7 @@ def test_clip_vectors_caches_and_locks_are_bounded(monkeypatch):
 
 
 def test_aesthetic_axis_cache_is_bounded(monkeypatch):
-    import service.identifier as identifier
+    import service.ml.identifier as identifier
 
     aesthetic_scoring._axis_cache.clear()
     try:

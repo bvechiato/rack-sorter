@@ -28,13 +28,14 @@ from PIL import Image
 import config
 import main
 import service.eval_db as eval_db
-import service.identifier as identifier
-import service.native_search as native_search
-import service.rank as rank
-import service.scraper as scraper
+import service.ml.dino_backend as dino_backend
+import service.ml.identifier as identifier
+import service.ml.image_fetcher as image_fetcher
+import service.vinted.native_search as native_search
+import service.vinted.scraper as scraper
 from model.repository import constants as repo_constants
-from service.clip_vectors import CLIP_DIM
-from service.scoring import DINO_DIM
+from service.ml.clip_vectors import CLIP_DIM
+from service.search.scoring import DINO_DIM
 from tests.e2e.flow_recorder import (
     FlowRecorder,
     format_http_request_detail,
@@ -46,8 +47,8 @@ from tests.e2e.flow_recorder import (
 
 TOKEN_PREFIX = "rs_"
 
-_REAL_FETCH_IMAGE_FROM_ITEM = rank.fetch_image_bytes_from_item
-_REAL_FETCH_IMAGE_FROM_URL = rank.fetch_image_bytes_from_url
+_REAL_FETCH_IMAGE_FROM_ITEM = image_fetcher.fetch_image_bytes_from_item
+_REAL_FETCH_IMAGE_FROM_URL = image_fetcher.fetch_image_bytes_from_url
 
 
 def _unit(seed: bytes, dim: int) -> np.ndarray:
@@ -429,7 +430,7 @@ def vinted(monkeypatch, flow_recorder):
 
 
 class ImageCdnStub:
-    """Configurable stand-in for image CDN GETs through rank's real fetch helpers."""
+    """Configurable stand-in for image CDN GETs through the real fetch helpers."""
 
     def __init__(self):
         self.default_mode = "ok"
@@ -459,20 +460,20 @@ class ImageCdnStub:
 @pytest.fixture
 def fake_ml(monkeypatch, flow_recorder):
     """Deterministic DINOv2/FashionCLIP fakes + stubbed image downloads."""
-    monkeypatch.setattr(rank, "DINO_BACKEND", "torch")
-    monkeypatch.setattr(rank, "get_dino_processor", lambda: _FakeDINOProcessor())
-    monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeDINOModel(recorder=flow_recorder))
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "torch")
+    monkeypatch.setattr(dino_backend, "get_dino_processor", lambda: _FakeDINOProcessor())
+    monkeypatch.setattr(dino_backend, "get_dino_model", lambda: _FakeDINOModel(recorder=flow_recorder))
     monkeypatch.setattr(identifier, "model", _FakeCLIPModel(recorder=flow_recorder))
     monkeypatch.setattr(identifier, "processor", _FakeCLIPProcessor())
-    monkeypatch.setattr(rank, "fetch_image_bytes_from_item", lambda item: _png_bytes(item.url))
-    monkeypatch.setattr(rank, "fetch_image_bytes_from_url", lambda url: _png_bytes(url))
+    monkeypatch.setattr(image_fetcher, "fetch_image_bytes_from_item", lambda item: _png_bytes(item.url))
+    monkeypatch.setattr(image_fetcher, "fetch_image_bytes_from_url", lambda url: _png_bytes(url))
 
 
 @pytest.fixture
 def image_cdn(fake_ml, monkeypatch):
-    """Route real rank image downloads through ImageCdnStub with per-URL fault modes."""
+    """Route real image downloads through ImageCdnStub with per-URL fault modes."""
     cdn = ImageCdnStub()
-    monkeypatch.setattr(rank, "fetch_image_bytes_from_item", _REAL_FETCH_IMAGE_FROM_ITEM)
-    monkeypatch.setattr(rank, "fetch_image_bytes_from_url", _REAL_FETCH_IMAGE_FROM_URL)
-    monkeypatch.setattr(rank, "get_image_scraper", lambda: cdn)
+    monkeypatch.setattr(image_fetcher, "fetch_image_bytes_from_item", _REAL_FETCH_IMAGE_FROM_ITEM)
+    monkeypatch.setattr(image_fetcher, "fetch_image_bytes_from_url", _REAL_FETCH_IMAGE_FROM_URL)
+    monkeypatch.setattr(image_fetcher, "get_image_scraper", lambda: cdn)
     return cdn

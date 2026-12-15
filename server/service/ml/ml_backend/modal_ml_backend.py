@@ -14,9 +14,9 @@ from sklearn.metrics.pairwise import cosine_similarity
 import config
 from dtos import SearchItem
 from model.repository.user_uploads import get_embedding_by_upload_id, insert_embedding_for_upload
-from service import ml_client
-from service.repository import get_upload_bytes_by_id
-from service.scoring import DINO_DIM
+from service.ml import ml_client
+from service.search.scoring import DINO_DIM
+from service.session.repository import get_upload_bytes_by_id
 from service.static.CONSTANTS import CANDIDATE_TAGS, CATEGORY_HIERARCHY, COLOUR_MAP
 from service.timing import timed
 

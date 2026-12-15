@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from service import rank
-from service.scoring import DINO_DIM
+from service.ml import dino_backend
+from service.search.scoring import DINO_DIM
 
 
 class _FakeOnnxSession:
@@ -34,15 +34,15 @@ class _FakeOnnxSession:
 
 
 def test_default_backend_is_onnx_int8_and_torch_override(monkeypatch):
-    monkeypatch.setattr(rank, "DINO_BACKEND", "onnx")
-    assert rank._inference_backend() == "onnx"
-    monkeypatch.setattr(rank, "DINO_BACKEND", "ONNX")
-    assert rank._inference_backend() == "onnx"
-    monkeypatch.setattr(rank, "DINO_BACKEND", "torch")  # explicit override
-    assert rank._inference_backend() == "torch"
-    monkeypatch.setattr(rank, "DINO_BACKEND", "nonsense")
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "onnx")
+    assert dino_backend.inference_backend() == "onnx"
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "ONNX")
+    assert dino_backend.inference_backend() == "onnx"
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "torch")  # explicit override
+    assert dino_backend.inference_backend() == "torch"
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "nonsense")
     try:
-        rank._inference_backend()
+        dino_backend.inference_backend()
     except ValueError:
         pass
     else:
@@ -52,7 +52,7 @@ def test_default_backend_is_onnx_int8_and_torch_override(monkeypatch):
 def test_forward_onnx_maps_pixel_values_to_pooler_output(monkeypatch):
     session = _FakeOnnxSession()
     pixel_values = torch.zeros((3, 3, 224, 224), dtype=torch.float32)
-    out = rank._forward_onnx({"pixel_values": pixel_values}, session=session)
+    out = dino_backend.forward_onnx({"pixel_values": pixel_values}, session=session)
 
     assert isinstance(out, torch.Tensor)
     assert out.shape == (3, DINO_DIM)
@@ -71,7 +71,7 @@ def test_forward_onnx_accepts_transformers_batch_feature():
 
     session = _FakeOnnxSession()
     inputs = BatchFeature(data={"pixel_values": torch.zeros((1, 3, 224, 224))}, tensor_type="pt")
-    out = rank._forward_onnx(inputs, session=session)
+    out = dino_backend.forward_onnx(inputs, session=session)
 
     assert out.shape == (1, DINO_DIM)
     _, feed = session.calls[0]
@@ -81,43 +81,44 @@ def test_forward_onnx_accepts_transformers_batch_feature():
 
 
 def test_pooler_output_name_prefers_literal_then_shape_then_first():
-    assert rank._pooler_output_name(_FakeOnnxSession(output_name="pooler_output")) == "pooler_output"
+    assert dino_backend.pooler_output_name(_FakeOnnxSession(output_name="pooler_output")) == "pooler_output"
     assert (
-        rank._pooler_output_name(_FakeOnnxSession(output_name="output_1", output_shape=(None, DINO_DIM))) == "output_1"
+        dino_backend.pooler_output_name(_FakeOnnxSession(output_name="output_1", output_shape=(None, DINO_DIM)))
+        == "output_1"
     )
     assert (
-        rank._pooler_output_name(_FakeOnnxSession(output_name="something_else", output_shape=(None, 12)))
+        dino_backend.pooler_output_name(_FakeOnnxSession(output_name="something_else", output_shape=(None, 12)))
         == "something_else"
     )
 
 
 def test_forward_dispatches_onnx_when_backend_onnx(monkeypatch):
-    monkeypatch.setattr(rank, "DINO_BACKEND", "onnx")
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "onnx")
     session = _FakeOnnxSession()
-    monkeypatch.setattr(rank, "get_dino_session", lambda: session)
-    out = rank._forward({"pixel_values": torch.zeros((1, 3, 224, 224))})
+    monkeypatch.setattr(dino_backend, "get_dino_session", lambda: session)
+    out = dino_backend.forward({"pixel_values": torch.zeros((1, 3, 224, 224))})
     assert out.shape == (1, DINO_DIM)
     assert session.calls
 
 
 def test_forward_dispatches_torch_when_override(monkeypatch):
-    monkeypatch.setattr(rank, "DINO_BACKEND", "torch")
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "torch")
 
     class _FakeTorch:
         def __call__(self, **inputs):
             n = inputs["pixel_values"].shape[0]
             return SimpleNamespace(pooler_output=torch.ones((n, DINO_DIM)))
 
-    monkeypatch.setattr(rank, "get_dino_model", lambda: _FakeTorch())
-    out = rank._forward({"pixel_values": torch.zeros((2, 3, 224, 224))})
+    monkeypatch.setattr(dino_backend, "get_dino_model", lambda: _FakeTorch())
+    out = dino_backend.forward({"pixel_values": torch.zeros((2, 3, 224, 224))})
     assert out.shape == (2, DINO_DIM)
 
 
 def test_onnx_backend_requires_path(monkeypatch):
-    monkeypatch.setattr(rank, "DINO_ONNX_PATH", "")
-    monkeypatch.setattr(rank, "_ort_session", None)
+    monkeypatch.setattr(dino_backend, "DINO_ONNX_PATH", "")
+    monkeypatch.setattr(dino_backend, "ort_session", None)
     try:
-        rank.get_dino_session()
+        dino_backend.get_dino_session()
     except RuntimeError as e:
         assert "RS_DINO_ONNX_PATH" in str(e)
     else:
@@ -125,26 +126,29 @@ def test_onnx_backend_requires_path(monkeypatch):
 
 
 def test_same_backend_for_anchor_and_candidates(monkeypatch):
-    """`process_and_normalise` (anchor) uses `_forward`, same backend as `_run_dino`."""
-    monkeypatch.setattr(rank, "DINO_BACKEND", "onnx")
+    """Anchor and candidate embeddings both go through the configured DINO runtime."""
+    monkeypatch.setattr(dino_backend, "DINO_BACKEND", "onnx")
     session = _FakeOnnxSession(output=np.array([[1.0] + [0.0] * (DINO_DIM - 1)], dtype=np.float32))
-    monkeypatch.setattr(rank, "get_dino_session", lambda: session)
+    monkeypatch.setattr(dino_backend, "get_dino_session", lambda: session)
 
     class _Proc:
         def __call__(self, *, images, return_tensors="pt"):
             return {"pixel_values": torch.zeros((1, 3, 224, 224))}
 
-    monkeypatch.setattr(rank, "get_dino_processor", lambda: _Proc())
-    monkeypatch.setattr(rank, "Image", SimpleNamespace(open=lambda *a, **k: _FakeImg()))
+    monkeypatch.setattr(dino_backend, "get_dino_processor", lambda: _Proc())
+
+    from service.search import anchor
 
     class _FakeImg:
         def convert(self, _mode):
             return self
 
-    feats = rank.process_and_normalise(b"image")
+    monkeypatch.setattr(anchor, "Image", SimpleNamespace(open=lambda *a, **k: _FakeImg()))
+
+    feats = anchor.process_and_normalise(b"image")
     assert feats.shape == (1, DINO_DIM)
     assert torch.allclose(feats, torch.tensor([[1.0] + [0.0] * (DINO_DIM - 1)]))
-    assert session.calls  # anchor went through the ONNX backend too
+    assert session.calls
 
 
 def test_dino_batch_size_requires_positive_integer(monkeypatch):
@@ -163,6 +167,9 @@ def test_dino_batch_size_requires_positive_integer(monkeypatch):
     monkeypatch.setenv("RS_DINO_BATCH_SIZE", "32")
     reloaded = importlib.reload(config)
     assert reloaded.DINO_BATCH_SIZE == 32
-    assert rank.CLIP_BATCH_SIZE == 16
+
+    import service.ml.clip_candidates as clip_candidates
+
+    assert clip_candidates.CLIP_BATCH_SIZE == 16
     monkeypatch.delenv("RS_DINO_BATCH_SIZE", raising=False)
     importlib.reload(config)
