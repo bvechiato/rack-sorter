@@ -16,84 +16,50 @@ Rack Sorter is a fashion discovery app that helps users find clothing listings v
 - Optional debug view of the trait axes behind the `Tune` sheet.
 
 
-## How Client and Server Work Together
+## Architecture
 
-The app is split into two main parts:
+```mermaid
+flowchart TB
+    User["Browser (React + Vite SPA)"]
 
-- The **client** is the browser interface. It handles image uploads, user inputs and filter selection, displays suggestions, and shows ranked results.
-- The **server** is the backend engine. It performs the image analysis, collects listing data from Vinted, computes similarity to the uploaded image, and stores search history.
+    subgraph Web["FastAPI Web Tier (local or slim Docker container)"]
+        API["FastAPI Routes (/analyze, /fetch_initial, /search_keyword, /fetch_more, /rerank_batch, /trait-profile)"]
+        Logic["Scoring, Feedback Drift, Traits & Text Cache"]
+        DB[("SQLite DB (uploads, pools, vectors, feedback)")]
+        MLB{"MLBackend (RS_ML_BACKEND)"}
+        Local["LocalMLBackend (ONNX int8 / PyTorch CPU)"]
+        ModalClient["ModalMLBackend (ml_client.py, Bearer auth)"]
 
-The two parts communicate over HTTP.
+        API --> Logic
+        API --> DB
+        API --> MLB
+        Logic --> MLB
+        MLB -->|"local (default)"| Local
+        MLB -->|"modal"| ModalClient
+    end
 
-1. The user chooses an image and optionally edits the keyword.
-2. The browser sends the image to the backend.
-3. The backend analyzes the image and returns suggested tags, colours, and a simple category hint.
-4. The browser shows those suggestions and lets the user refine the search.
-5. When the user starts the search, the browser sends the selected filters and the image upload reference to the backend.
-6. The backend queries Vinted, ranks listings based on visual similarity, and returns the best matches.
-7. The browser renders those results in a responsive grid.
-8. Feedback on a card re-ranks the pool, pulls one extra catalogue page, and returns the updated grid.
+    subgraph Modal["Modal Serverless GPU (NVIDIA T4, scale-to-zero)"]
+        GPU["modal_ml/app.py (DINOv2 + FashionCLIP)"]
+    end
 
-This flow ensures the frontend stays focused on user interaction and display, while the backend handles the heavier work of analysis, scraping, ranking, and storage.
+    subgraph Vinted["Vinted"]
+        Cat["Catalog & Image Search"]
+        CDN["Image CDN (thumbnails)"]
+    end
 
-## Refining Results
+    User <-->|"HTTP"| API
+    API <-->|"Catalog listings + query photo"| Cat
+    ModalClient <-->|"HTTPS JSON (/embed_dino, /embed_clip_*, /ping)"| GPU
+    GPU -->|"Parallel HTTPS download"| CDN
+```
 
-Every listing card has three actions:
+### Layer Responsibilities
 
-- **＋ More** — treat this listing as a stronger example of what the user wants.
-- **－ Less** — treat it as something to move away from.
-- **⚙ Tune** — open the trait sheet. Traits are fixed (`sleeves`, `neckline`, `length`, `pattern`, `fit`) and are applied relative to the uploaded photo: with a sleeveless top selected, "more sleeves" moves toward sleeved items.
-
-## Client Architecture
-
-The client is a React application organized around three broad responsibilities:
-
-- **User interface:** components for uploading images, entering keywords, showing suggestions, adjusting filters, and displaying results.
-- **State management:** hooks manage the current image analysis, search filters, result list, and UI panels.
-- **API communication:** a small layer sends requests to the backend and reads responses.
-
-The app keeps the experience smooth by separating concerns:
-
-- The image upload and keyword entry are handled in the main page.
-- Filter state is maintained in a reusable state layer so the UI stays consistent.
-- Search results are fetched and then rendered as cards that show both the product image and how well it matches the reference.
-
-## Server Architecture
-
-The server is a FastAPI application built around four main capabilities:
-
-- **Image understanding:** it analyzes the uploaded photo and extracts visual signals such as likely garment type, colour family, and relevant descriptive tags.
-- **Data collection:** it queries Vinted based on the user's selected search criteria and gathers the raw listing data.
-- **Similarity ranking:** it compares the uploaded image against candidate listing images and ranks them by how closely they match.
-- **Feedback steering:** it folds "More/Less" and trait feedback over that baseline, and can fetch another catalogue page so each round has fresh candidates.
-
-It also keeps a lightweight local store of uploads, search attempts, scraped results and feedback so that the app can keep a record of what was searched and how it performed.
-
-## Broad Module Roles
-
-### Client-side Roles
-
-- The UI layer displays the workflow and user controls.
-- The state layer remembers what the user selected, what the image analysis produced, and what results were returned.
-- The API layer is the bridge between browser actions and backend processing.
-
-### Server-side Roles
-
-- The analysis service interprets the uploaded image and turns it into search-friendly signals.
-- The scraping service fetches candidate listings from Vinted.
-- The ranking service evaluates how well each listing matches the reference image.
-- The feedback services blend visual feedback, project trait axes, and page through more catalogue results.
-- The persistence layer stores uploads, search history, candidate embeddings and feedback in a local database.
-
-The backend exposes the pipeline over a small HTTP API: `/analyze`, `/fetch_initial`, `/rerank` and a read-only `/trait-profile` debug endpoint.
-
-## Why It’s Structured This Way
-
-This architecture keeps responsibilities clean:
-
-- The browser does not need to know about the scraping or ranking details.
-- The backend can evolve its image analysis and ranking logic independently of the UI.
-- The frontend can stay responsive while the backend does heavier processing.
+- **Client (`client/`):** React + Vite interface for photo uploads, keyword/filter controls, visual result grids, and relevance feedback (`More`, `Less`, `Tune`, `Undo`). Served statically by FastAPI in Docker.
+- **Server (`server/`):** FastAPI engine owning everything stateful and product-specific—sessions, rate limiting, Vinted catalog seeding/scraping, cosine similarity & feedback steering, trait axes, in-memory CLIP text caching, and SQLite persistence.
+- **ML Boundary (`server/service/ml_backend.py`):** A single `MLBackend` protocol isolates all inference behind `RS_ML_BACKEND`:
+  - **`local` (default):** Runs DINOv2 (int8 ONNX Runtime or PyTorch) and FashionCLIP in-process—ideal for offline development and hermetic tests.
+  - **`modal`:** Offloads stateless DINOv2 and FashionCLIP inference (plus candidate thumbnail downloads) to `modal_ml/app.py` on a scale-to-zero NVIDIA T4 GPU. Local ML libraries (`torch`, `transformers`, `onnxruntime`) are never imported in this mode.
 
 ## Running the App Locally
 
@@ -108,21 +74,51 @@ This architecture keeps responsibilities clean:
   - `npm install`
   - `npm run dev`
 
-`npm run dev` regenerates `client/src/types/api.d.ts` from the running server (`/openapi.json`) and then starts Vite on <http://localhost:3000>. The client proxies `/analyze`, `/fetch_initial`, `/search_keyword`, `/rerank`, `/rerank_batch`, `/undo_feedback`, `/feedback`, and `/trait-profile` to the backend on port 8000.
+`npm run dev` regenerates `client/src/types/api.d.ts` from the running server (`/openapi.json`) and then starts Vite on <http://localhost:3000>. The client proxies `/analyze`, `/fetch_initial`, `/fetch_more`, `/search_keyword`, `/rerank`, `/rerank_batch`, `/undo_feedback`, `/feedback`, `/trait-profile`, and `/warm` to the backend on port 8000.
 
 ## Running with Docker
 
-Build the React app and start the single container (FastAPI serves both the API and the built client):
+Build the React app and start the single container (FastAPI serves both the API and the built client) at <http://localhost:8000>:
 
 ```bash
 docker compose up --build
 ```
 
-The app is at <http://localhost:8000>. Port 8000 is bound to localhost only; override with `RS_HOST` / `RS_PORT` if it's already in use (e.g. `RS_PORT=8001 docker compose up -d`). For a temporary public HTTPS URL without opening a firewall, run `cloudflared tunnel --url http://localhost:8000` in a second terminal.
+### Option A: Modal Serverless GPU (Recommended for Production)
 
-Two named volumes keep state across container recreations: `app-data` (SQLite database, uploaded images, and generated ONNX artifacts) and `hf-cache` (downloaded model weights). With warming enabled (the compose default), **startup** downloads the two models into `hf-cache` (~1 GB); later starts reuse them. DINOv2 uses **int8 ONNX Runtime by default**: on first start with empty `app-data`, the container exports `facebook/dinov2-base`, creates `/app/data/dinov2-base.int8.onnx`, then starts; later starts reuse it. `RS_DINO_BACKEND=torch` restores PyTorch (note: ONNX int8 and PyTorch outputs are not bit-identical, so keep anchor and candidate embeddings on the same backend/precision); `RS_DINO_ONNX_PATH`, `RS_DINO_ONNX_PROVIDERS`, `RS_DINO_BATCH_SIZE`, and `RS_DINO_ORT_INTRA_OP_THREADS` override ONNX settings. A cold start can take a few minutes, so allow time before the container reports healthy. Allow a few GB of disk and ~2–4 GB of RAM for the models plus PyTorch — more on x86 hosts, where the PyTorch wheel is much larger. Paths, CORS and model warming can be overridden with `RS_DB_PATH`, `RS_UPLOADS_PATH`, `RS_CORS_ORIGINS` and `RS_WARM_MODELS` (they are interpolated in `docker-compose.yml`; warming defaults to on in the container, off in local dev). Run a single container/replica — the page cursor, CLIP cache and SQLite writer are process-local.
+Offload DINOv2 and FashionCLIP to Modal (`modal_ml/app.py`) so the FastAPI container uses the slim `runtime-modal` image (no PyTorch/ONNX/transformers) and can run on a small VPS:
 
-Build **on the machine that will run the container**. `docker compose up --build` builds for that host's CPU architecture automatically; copying an image built on an arm64 Mac to an x86 server (or vice versa) produces `exec format error`. On the host, `uname -m` reports `aarch64`/`arm64` for ARM or `x86_64` for x86.
+1. **Create a shared bearer token and store it in Modal:**
+   ```bash
+   openssl rand -hex 32
+   modal secret create rack-sorter-ml RS_MODAL_TOKEN="<your-token>"
+   ```
+2. **Deploy the Modal GPU service** and copy the printed `https://...modal.run` URL:
+   ```bash
+   modal deploy modal_ml/app.py
+   ```
+3. **Configure your root `.env`** (gitignored and dockerignored):
+   ```bash
+   RS_DOCKER_TARGET=runtime-modal
+   RS_ML_BACKEND=modal
+   RS_MODAL_URL=https://<your-modal-url>
+   RS_MODAL_TOKEN=<your-token>
+   # Optional: RS_MODAL_TIMEOUT_SECONDS=60
+   ```
+4. **Build and run:**
+   ```bash
+   docker compose up --build
+   ```
+
+### Option B: Local In-Process ML (Default)
+
+With `RS_ML_BACKEND=local` (the default), two named volumes keep state across container recreations: `app-data` (SQLite database, uploaded images, and generated ONNX artifacts) and `hf-cache` (downloaded model weights). With warming enabled (the compose default), startup downloads both models into `hf-cache` (~1 GB); later starts reuse them. DINOv2 uses **int8 ONNX Runtime by default** (exported once to `/app/data/dinov2-base.int8.onnx`; set `RS_DINO_BACKEND=torch` to restore PyTorch). Allow a few GB of disk and ~2–4 GB of RAM.
+
+### Docker Notes
+
+- Override `RS_HOST` / `RS_PORT` if port 8000 is already in use (e.g. `RS_PORT=8001 docker compose up -d`). For a temporary public HTTPS URL, run `cloudflared tunnel --url http://localhost:8000`.
+- Run a single container/replica — the page cursor, CLIP cache, and SQLite writer are process-local.
+- Build **on the machine that will run the container** (arm64 vs x86_64).
 
 ## Tests
 

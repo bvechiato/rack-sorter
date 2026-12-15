@@ -7,8 +7,8 @@ from contextlib import contextmanager
 import numpy as np
 
 from config import SAVE_UPLOAD_IMAGES
-from dtos import SearchItem
 from model.repository.user_uploads import get_clip_embedding_by_upload_id
+from service.ml_backend import get_ml_backend
 
 logger = logging.getLogger(__name__)
 
@@ -58,10 +58,9 @@ def get_anchor_clip_embedding(upload_id: int):
             return None
         # Legacy dev rows created before the anchor vector was stored at upload time.
         try:
-            from service.identifier import get_single_clip_embedding
             from service.repository import get_upload_bytes_by_id
 
-            vector = get_single_clip_embedding(get_upload_bytes_by_id(upload_id))
+            vector = np.asarray(get_ml_backend().embed_clip_anchor(get_upload_bytes_by_id(upload_id)), dtype=np.float32)
             if vector.shape != (CLIP_DIM,):
                 raise ValueError(f"expected {CLIP_DIM}-d CLIP vector, got {vector.shape}")
         except Exception as fallback_error:
@@ -87,37 +86,29 @@ def ensure_clip_embeddings(items, query_id: int):
     encoded = 0
     failed = 0
     with _query_lock(query_id):
-        for item in items:
-            if getattr(item, "clip_embedding", None) is not None:
-                continue
-            try:
-                vector = _encode_candidate(item)
-                item.clip_embedding = vector.tolist()
-                from model.repository.search_items import update_item_clip_embedding
+        pending = [item for item in items if getattr(item, "clip_embedding", None) is None]
+        if pending:
+            from model.repository.search_items import update_item_clip_embedding
 
-                update_item_clip_embedding(item.url, item.clip_embedding)
-                encoded += 1
+            try:
+                vectors = get_ml_backend().embed_clip_items(pending)
             except Exception as e:
-                failed += 1
-                logger.warning("CLIP backfill failed for %s: %s", item.url, e)
+                logger.warning("Lazy CLIP backfill failed for query %d: %s", query_id, e)
+                failed += len(pending)
+            else:
+                for item, raw_vec in zip(pending, vectors, strict=True):
+                    if raw_vec is None:
+                        failed += 1
+                        continue
+                    vector = np.asarray(raw_vec, dtype=np.float32)
+                    if vector.shape != (CLIP_DIM,):
+                        failed += 1
+                        logger.warning("CLIP backfill unexpected shape %s for %s", vector.shape, item.url)
+                        continue
+                    item.clip_embedding = vector.tolist()
+                    update_item_clip_embedding(item.url, item.clip_embedding)
+                    encoded += 1
 
     if encoded or failed:
         logger.info("Lazy CLIP backfill for query %d: %d encoded, %d failed", query_id, encoded, failed)
     return encoded, failed
-
-
-def _encode_candidate(item: SearchItem) -> np.ndarray:
-    from service.identifier import get_single_clip_embedding
-    from service.rank import fetch_image_bytes_from_url
-
-    image_url = getattr(item, "image_url", None)
-    if not image_url:
-        raise ValueError("missing image_url")
-    image_bytes = fetch_image_bytes_from_url(image_url)
-    if image_bytes is None:
-        raise ValueError("image download failed")
-
-    vector = get_single_clip_embedding(image_bytes)
-    if vector.shape != (CLIP_DIM,):
-        raise ValueError(f"expected {CLIP_DIM}-d CLIP vector, got {vector.shape}")
-    return vector

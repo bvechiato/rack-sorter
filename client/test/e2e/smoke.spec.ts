@@ -28,4 +28,17 @@ test.describe('Smoke', () => {
     // no backend: nothing called on boot (HTTP layer is the only mock)
     expect(mockApi.requests.length).toBe(0);
   });
+
+  test('Pre-warm backend on first interaction without waking on initial load', async ({ page, mockApi }) => {
+    await page.goto('/');
+    expect(mockApi.requestsTo('warm')).toHaveLength(0);
+
+    await page.locator('.keyword-wrapper input').click();
+    await expect.poll(() => mockApi.requestsTo('warm').length).toBe(1);
+
+    // Repeated interactions within the cooldown window do not re-fire POST /warm.
+    await page.getByRole('button', { name: 'Upload image' }).focus();
+    await page.locator('.keyword-wrapper input').focus();
+    expect(mockApi.requestsTo('warm')).toHaveLength(1);
+  });
 });

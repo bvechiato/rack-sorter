@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { warmBackend } from '../api';
 import { useFocusTrap } from '../useFocusTrap';
 import type { SearchMode } from '../state/mode';
 
@@ -103,6 +104,8 @@ const SearchActionBar: React.FC<Props> = ({ mode, confirmedKeyword, setConfirmed
                   className="replace-btn"
                   aria-label="Replace image"
                   title="Replace image"
+                  onPointerDown={warmBackend}
+                  onFocus={warmBackend}
                   onClick={openPicker}
                   disabled={analyzing}
                 >
@@ -125,6 +128,8 @@ const SearchActionBar: React.FC<Props> = ({ mode, confirmedKeyword, setConfirmed
               className="upload-zone-btn"
               aria-label="Upload image"
               title="Upload image"
+              onPointerDown={warmBackend}
+              onFocus={warmBackend}
               onClick={openPicker}
               disabled={analyzing}
             >
@@ -146,6 +151,8 @@ const SearchActionBar: React.FC<Props> = ({ mode, confirmedKeyword, setConfirmed
               type="text"
               aria-label={labelText}
               value={confirmedKeyword}
+              onPointerDown={warmBackend}
+              onFocus={warmBackend}
               onChange={(e) => setConfirmedKeyword(e.target.value)}
               placeholder="striped"
             />

@@ -58,7 +58,7 @@ def get_text_embeddings(texts: list[str]) -> np.ndarray:
         return cached
     proc = get_clip_processor()
     mdl = get_clip_model()
-    inputs = proc(text=list(texts), return_tensors="pt", padding=True)
+    inputs = proc(text=list(texts), return_tensors="pt", padding=True, truncation=True)
     with torch.no_grad():
         text_features = mdl.get_text_features(**inputs)
         text_features = text_features / text_features.norm(dim=-1, keepdim=True)

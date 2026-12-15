@@ -1,5 +1,8 @@
 .git
 .github
+.env
+.env.*
+modal_ml/
 **/__pycache__/
 **/*.pyc
 **/.pytest_cache/

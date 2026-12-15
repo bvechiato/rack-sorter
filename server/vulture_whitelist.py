@@ -15,6 +15,7 @@ _ref = _Whitelist()
 
 _ = (
     # FastAPI route handlers (registered via @router.* / @app.* decorators)
+    _ref.warm_ml,
     _ref.analyze_anchor_image,
     _ref.fetch_initial,
     _ref.search_keyword,  # also SearchQueryDTO.search_keyword

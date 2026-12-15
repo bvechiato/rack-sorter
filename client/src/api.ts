@@ -92,3 +92,18 @@ export async function fetchLastFeedback(sessionToken: string) {
 export function undoFeedback(sessionToken: string): Promise<SessionResponse> {
   return post<SessionResponse>('/undo_feedback', {}, sessionToken);
 }
+
+const WARM_COOLDOWN_MS = 180_000;
+let lastWarmTriggeredAt = 0;
+
+/** Fire-and-forget speculative pre-warm on first human interaction (mobile-safe via keepalive). */
+export function warmBackend(): void {
+  const now = Date.now();
+  if (lastWarmTriggeredAt > 0 && now - lastWarmTriggeredAt < WARM_COOLDOWN_MS) {
+    return;
+  }
+  lastWarmTriggeredAt = now;
+  fetch(`${API_HOST}/warm`, { method: 'POST', keepalive: true }).catch(() => {
+    // Speculative warm is strictly best-effort; never surface errors to the user.
+  });
+}

@@ -348,7 +348,7 @@ def process_and_rank_pool(
         for item in ranked_pool:
             item.similarity_score = 1.0
         return ranked_pool
-    ranked_pool.sort(key=lambda x: x.similarity_score, reverse=True)
+    ranked_pool.sort(key=lambda x: x.similarity_score if x.similarity_score is not None else 0.0, reverse=True)
     return ranked_pool
 
 
@@ -381,16 +381,7 @@ def fetch_image_bytes_from_item(item: SearchItem) -> bytes | None:
     if not image_url:
         logger.warning("No image URL found for item: %s", item.title)
         return None
-
-    try:
-        response = get_image_scraper().get(image_url, timeout=3)
-    except Exception as e:
-        logger.warning("Failed to fetch image from %s: %s", image_url, e)
-        return None
-    if response.status_code != 200:
-        logger.warning("Failed to fetch image from %s, status code: %s", image_url, response.status_code)
-        return None
-    return response.content
+    return fetch_image_bytes_from_url(image_url)
 
 
 def fetch_image_bytes_from_url(url: str) -> bytes | None:

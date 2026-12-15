@@ -28,6 +28,7 @@ export type Endpoint =
   | 'undoFeedback'
   | 'feedbackLast'
   | 'traitProfile'
+  | 'warm'
   | 'openapi';
 
 export interface CapturedRequest {
@@ -64,6 +65,7 @@ const ROUTES: Record<Endpoint, RouteSpec> = {
   undoFeedback: { method: 'POST', pattern: '**/undo_feedback' },
   feedbackLast: { method: 'GET', pattern: '**/feedback/last*' },
   traitProfile: { method: 'GET', pattern: '**/trait-profile*' },
+  warm: { method: 'POST', pattern: '**/warm' },
   openapi: { method: 'GET', pattern: '**/openapi.json' },
 };
 
@@ -81,6 +83,7 @@ interface MockOverrides {
   undoFeedback?: RouteHandler;
   feedbackLast?: RouteHandler;
   traitProfile?: RouteHandler;
+  warm?: RouteHandler;
   openapi?: RouteHandler;
 }
 
@@ -165,6 +168,8 @@ function defaultHandler(endpoint: Endpoint): RouteHandler {
         return json(route, { detail: 'Not Found' }, 404); // no undo yet
       case 'traitProfile':
         return json(route, { ...CANNED_TRAIT_PROFILE, count: CANNED_POOL.length });
+      case 'warm':
+        return json(route, { status: 'warming' }, 202);
       case 'openapi':
         return json(route, {});
     }

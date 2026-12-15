@@ -37,9 +37,9 @@ def get_aesthetic_axis(phrase: str) -> np.ndarray:
     with _axis_cache_guard:
         axis = _axis_cache.get(key)
     if axis is None:
-        from service.identifier import get_text_embeddings
+        from service.ml_backend import get_ml_backend
 
-        vector = np.asarray(get_text_embeddings([phrase]), dtype=float).reshape(-1)
+        vector = np.asarray(get_ml_backend().get_text_embeddings([phrase]), dtype=float).reshape(-1)
         norm = np.linalg.norm(vector)
         if norm == 0:
             raise ValueError(f"Degenerate aesthetic phrase {phrase!r}: embeds to the zero vector")

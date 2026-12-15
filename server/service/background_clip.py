@@ -3,7 +3,8 @@
 import logging
 
 from model.repository.search_items import update_item_clip_embedding
-from service.rank import _download_images, _run_clip
+from service.clip_vectors import CLIP_DIM
+from service.ml_backend import get_ml_backend
 from service.repository import get_results_by_query_id
 from service.timing import timed
 
@@ -21,13 +22,17 @@ def backfill_clip_for_query(query_id: int) -> None:
         if not missing:
             return
         with timed(logger, "background clip_backfill", query_id=query_id, items=len(missing)):
-            downloaded = _download_images(missing)
-            _run_clip([item for item, _blob in downloaded], downloaded)
+            vectors = get_ml_backend().embed_clip_items(missing)
             stored = 0
-            for item, _blob in downloaded:
-                if item.clip_embedding is not None:
-                    update_item_clip_embedding(item.url, item.clip_embedding)
-                    stored += 1
+            for item, vec in zip(missing, vectors, strict=True):
+                if vec is None:
+                    continue
+                if len(vec) != CLIP_DIM:
+                    logger.warning("Background CLIP backfill unexpected dim %d for %s", len(vec), item.url)
+                    continue
+                item.clip_embedding = vec
+                update_item_clip_embedding(item.url, item.clip_embedding)
+                stored += 1
         logger.info("Background CLIP backfill for query %d: %d/%d items stored", query_id, stored, len(missing))
     except Exception as e:
         logger.warning("Background CLIP backfill failed for query %d: %s", query_id, e)
