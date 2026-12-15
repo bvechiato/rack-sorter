@@ -36,6 +36,8 @@ export function useActions() {
       applyTraitPicks: (itemUrl: string, picks: TraitPicks) =>
         execute(commands.applyTraitPicks(itemUrl, picks)),
       toggleAesthetic: (phrase: string) => execute(commands.toggleAesthetic(phrase)),
+      toggleExcludedBrand: (brand: string) => execute(commands.toggleExcludedBrand(brand)),
+      clearExcludedBrands: () => execute(commands.clearExcludedBrands()),
 
       requestUndo: () => dispatch({ type: 'UNDO_REQUEST' }),
       cancelUndo: () => dispatch({ type: 'UNDO_CANCEL' }),

@@ -5,12 +5,13 @@ import { readPersistedFilters, writePersistedFilters, writePersistedSearch } fro
 beforeEach(() => localStorage.clear());
 
 describe('filter persistence', () => {
-  it('writes only sizes, price and conditions', () => {
+  it('writes sizes, price, conditions and excluded brands', () => {
     writePersistedFilters({
       ...initialFiltersState,
       selectedSizes: ['M'],
       maxPrice: '50',
       selectedConditions: ['New with tags'],
+      excludedBrands: ['Shein', 'Primark'],
       selectedCategory: 'Tops',
       selectedColors: ['Red'],
     });
@@ -20,20 +21,26 @@ describe('filter persistence', () => {
     expect(JSON.parse(localStorage.getItem('rs_condition_id') ?? 'null')).toEqual([
       'New with tags',
     ]);
+    expect(JSON.parse(localStorage.getItem('rs_excluded_brands') ?? 'null')).toEqual([
+      'Shein',
+      'Primark',
+    ]);
     expect(
       Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).sort(),
-    ).toEqual(['rs_condition_id', 'rs_max_price', 'rs_size_id']);
+    ).toEqual(['rs_condition_id', 'rs_excluded_brands', 'rs_max_price', 'rs_size_id']);
   });
 
-  it('reads back filters together with keyword', () => {
+  it('reads back filters together with keyword and excluded brands', () => {
     localStorage.setItem('rs_size_id', JSON.stringify(['S']));
     localStorage.setItem('rs_max_price', '75');
+    localStorage.setItem('rs_excluded_brands', JSON.stringify(['Shein']));
     localStorage.setItem('rs_search_mode', 'keyword');
     localStorage.setItem('rs_keyword', 'boho');
 
     expect(readPersistedFilters()).toEqual({
       selectedSizes: ['S'],
       maxPrice: '75',
+      excludedBrands: ['Shein'],
       keyword: 'boho',
     });
   });

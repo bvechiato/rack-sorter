@@ -76,16 +76,21 @@ def _png_bytes(seed: str) -> bytes:
     return buffer.getvalue()
 
 
+_STUB_BRANDS = ("Shein", "AllSaints", "Zara", "Primark", "Mango")
+
+
 def _rsc_page(page: int, per_page: int, total_pages: int) -> str:
     """Escaped Next.js RSC payload parsed by ``native_search.parse_catalog_html``."""
     chunks = []
     for n in range(per_page):
         idx = (page - 1) * per_page + n
+        brand = _STUB_BRANDS[idx % len(_STUB_BRANDS)]
         chunks.append(
             '\\"productItem\\":{'
             f'\\"title\\":\\"Native item {idx}\\",'
             f'\\"url\\":\\"\\/items\\/native-{idx}\\",'
             f'\\"thumbnailUrl\\":\\"https:\\/\\/images1.vinted.net\\/native-{idx}.jpg\\",'
+            f'\\"itemBox\\":{{\\"firstLine\\":\\"{brand}\\",\\"accessibilityLabel\\":\\"Native item {idx}, brand: {brand}\\"}},'
             f'\\"catalogTracking\\":{{\\"searchScore\\":{1000 - idx}}}'
             "}"
         )
@@ -97,9 +102,10 @@ def _keyword_page(page: int, per_page: int) -> str:
     divs = []
     for n in range(per_page):
         idx = (page - 1) * per_page + n
+        brand = _STUB_BRANDS[idx % len(_STUB_BRANDS)]
         divs.append(
             '<div class="feed-grid__item">'
-            f'<img src="https://images1.vinted.net/keyword-{idx}.jpg" alt="Keyword item {idx}">'
+            f'<img src="https://images1.vinted.net/keyword-{idx}.jpg" alt="Keyword item {idx}, brand: {brand}">'
             f'<a href="/items/keyword-{idx}"></a>'
             "</div>"
         )

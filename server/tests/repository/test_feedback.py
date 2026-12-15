@@ -75,7 +75,7 @@ def test_insert_feedback_for_query_omits_the_upload_id(monkeypatch):
     sql, params = executed[0]
     assert "INSERT INTO rerank_feedback (query_id, upload_id" in sql
     assert "VALUES (?, NULL" in sql
-    assert params == (7, "u1", "MORE", "sleeves", "formal")
+    assert params == (7, "u1", "MORE", "sleeves", "formal", None)
 
 
 def test_delete_last_feedback_deletes_max_id_row_for_query(monkeypatch):
@@ -202,4 +202,4 @@ def test_upload_compatibility_wrappers_resolve_the_newest_query(monkeypatch):
     assert mod.get_feedback_for_upload(6) == [7]
     assert mod.get_last_feedback_for_upload(6) == 7
     assert mod.delete_last_feedback_for_upload(6) is True
-    assert inserted == [(7, "u1", "MORE", None, None)]
+    assert inserted == [(7, "u1", "MORE", None, None, None)]

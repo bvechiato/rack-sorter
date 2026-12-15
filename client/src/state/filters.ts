@@ -1,9 +1,17 @@
+export const MAX_EXCLUDED_BRANDS = 20;
+export const MAX_BRAND_LENGTH = 50;
+
+export function normalizeBrandKey(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+}
+
 export interface FiltersState {
   selectedSizes: string[];
   maxPrice: string;
   selectedCategory: string;
   selectedColors: string[];
   selectedConditions: string[];
+  excludedBrands: string[];
   /** Analysis seeds are defaults only: a user pick wins for the rest of the session. */
   categoryTouched: boolean;
   coloursTouched: boolean;
@@ -15,6 +23,7 @@ export const initialFiltersState: FiltersState = {
   selectedCategory: 'See all',
   selectedColors: [],
   selectedConditions: [],
+  excludedBrands: [],
   categoryTouched: false,
   coloursTouched: false,
 };
@@ -22,7 +31,7 @@ export const initialFiltersState: FiltersState = {
 export type FiltersAction =
   | {
       type: 'HYDRATE';
-      payload: Partial<Pick<FiltersState, 'selectedSizes' | 'maxPrice' | 'selectedConditions'>>;
+      payload: Partial<Pick<FiltersState, 'selectedSizes' | 'maxPrice' | 'selectedConditions' | 'excludedBrands'>>;
     }
   | { type: 'TOGGLE_SIZE'; value: string }
   | { type: 'SET_MAX_PRICE'; value: string }
@@ -31,6 +40,9 @@ export type FiltersAction =
   | { type: 'TOGGLE_CONDITION'; value: string }
   | { type: 'SEED_CATEGORY'; value: string | null }
   | { type: 'SEED_COLOURS'; values: string[] }
+  | { type: 'BRAND_EXCLUSION_SUCCESS'; brand: string; excluded: boolean }
+  | { type: 'CLEAR_EXCLUDED_BRANDS_SUCCESS' }
+  | { type: 'CLEAR_EXCLUDED_BRANDS' }
   | { type: 'CLEAR_FILTERS' };
 
 export function filtersReducer(state: FiltersState, action: FiltersAction): FiltersState {
@@ -82,6 +94,28 @@ export function filtersReducer(state: FiltersState, action: FiltersAction): Filt
     case 'SEED_COLOURS':
       if (state.coloursTouched) return state;
       return { ...state, selectedColors: action.values };
+
+    case 'BRAND_EXCLUSION_SUCCESS': {
+      const key = normalizeBrandKey(action.brand);
+      if (!key) return state;
+      if (!action.excluded) {
+        return {
+          ...state,
+          excludedBrands: state.excludedBrands.filter(b => normalizeBrandKey(b) !== key),
+        };
+      }
+      if (state.excludedBrands.some(b => normalizeBrandKey(b) === key)) return state;
+      if (state.excludedBrands.length >= MAX_EXCLUDED_BRANDS) return state;
+      return {
+        ...state,
+        excludedBrands: [...state.excludedBrands, action.brand.trim().slice(0, MAX_BRAND_LENGTH)],
+      };
+    }
+
+    case 'CLEAR_EXCLUDED_BRANDS_SUCCESS':
+    case 'CLEAR_EXCLUDED_BRANDS':
+      if (state.excludedBrands.length === 0) return state;
+      return { ...state, excludedBrands: [] };
 
     case 'CLEAR_FILTERS':
       return { ...initialFiltersState };

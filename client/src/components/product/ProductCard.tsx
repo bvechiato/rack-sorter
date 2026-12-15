@@ -20,6 +20,7 @@ const ProductCard: React.FC<ProductCardProps> = ({ item, onOpen, disabled }) => 
   >
     <img src={item.image_url} alt={item.title || 'Listing'} loading="lazy" className="product-img" />
     <span className="product-info">
+      {item.brand && <span className="product-brand">{item.brand}</span>}
       <span className="product-title">{item.title}</span>
     </span>
   </button>

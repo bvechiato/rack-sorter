@@ -121,8 +121,12 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     return { ...state, analysis, filters, search, ui: { ...ui, screen: 'setup', traitSheetUrl: null } };
   }
 
-  // A finished scrape moves the staged wizard; an empty pool gets its own screen.
-  if (action.type === 'SCRAPE_SUCCESS') {
+  // A finished scrape or brand-exclusion update moves between results and empty screens.
+  if (
+    action.type === 'SCRAPE_SUCCESS' ||
+    action.type === 'BRAND_EXCLUSION_SUCCESS' ||
+    action.type === 'CLEAR_EXCLUDED_BRANDS_SUCCESS'
+  ) {
     return {
       analysis,
       filters,

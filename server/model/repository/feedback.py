@@ -15,19 +15,26 @@ def insert_feedback_for_query(
     feedback_type: str,
     concept: str | None = None,
     aesthetic: str | None = None,
+    brand: str | None = None,
 ):
     logger.info(
-        "Inserting feedback for query %s, %s, %s, %s, %s", query_id, feedback_type, concept, item_url, aesthetic
+        "Inserting feedback for query %s, %s, %s, %s, %s, %s",
+        query_id,
+        feedback_type,
+        concept,
+        item_url,
+        aesthetic,
+        brand,
     )
     with db_connection() as conn:
         cursor = conn.cursor()
         try:
             cursor.execute(
                 """
-                INSERT INTO rerank_feedback (query_id, upload_id, item_url, feedback_type, concept, aesthetic)
-                VALUES (?, NULL, ?, ?, ?, ?)
+                INSERT INTO rerank_feedback (query_id, upload_id, item_url, feedback_type, concept, aesthetic, brand)
+                VALUES (?, NULL, ?, ?, ?, ?, ?)
                 """,
-                (query_id, item_url, feedback_type, concept, aesthetic),
+                (query_id, item_url, feedback_type, concept, aesthetic, brand),
             )
         except Exception:
             logger.exception("Could not insert feedback for query %s", query_id)
@@ -38,14 +45,14 @@ def insert_feedback_batch_for_query(query_id: int, events: Sequence[RerankFeedba
     """Insert a batch of feedback events atomically in a single SQLite transaction."""
     if not events:
         return
-    rows = [(query_id, e.item_url, e.feedback_type, e.concept, e.aesthetic) for e in events]
+    rows = [(query_id, e.item_url, e.feedback_type, e.concept, e.aesthetic, e.brand) for e in events]
     with db_connection() as conn:
         cursor = conn.cursor()
         try:
             cursor.executemany(
                 """
-                INSERT INTO rerank_feedback (query_id, upload_id, item_url, feedback_type, concept, aesthetic)
-                VALUES (?, NULL, ?, ?, ?, ?)
+                INSERT INTO rerank_feedback (query_id, upload_id, item_url, feedback_type, concept, aesthetic, brand)
+                VALUES (?, NULL, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )
@@ -60,6 +67,7 @@ def insert_rerank_feedback(
     feedback_type: str,
     concept: str | None = None,
     aesthetic: str | None = None,
+    brand: str | None = None,
 ):
     """Compatibility wrapper for callers that still know only an upload id."""
     try:
@@ -67,7 +75,7 @@ def insert_rerank_feedback(
     except ValueError:
         logger.warning("Could not insert feedback: no query for upload %s", upload_id)
         return
-    insert_feedback_for_query(query_id, item_url, feedback_type, concept, aesthetic)
+    insert_feedback_for_query(query_id, item_url, feedback_type, concept, aesthetic, brand)
 
 
 def get_feedback_for_query(query_id: int) -> list[RerankFeedback]:
@@ -75,7 +83,7 @@ def get_feedback_for_query(query_id: int) -> list[RerankFeedback]:
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT item_url, feedback_type, concept, aesthetic
+            SELECT item_url, feedback_type, concept, aesthetic, brand
             FROM rerank_feedback
             WHERE query_id = ?
             ORDER BY id ASC
@@ -125,7 +133,7 @@ def get_last_feedback_for_query(query_id: int):
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT item_url, feedback_type, concept, aesthetic
+            SELECT item_url, feedback_type, concept, aesthetic, brand
             FROM rerank_feedback
             WHERE query_id = ?
             ORDER BY id DESC

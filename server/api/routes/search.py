@@ -23,6 +23,7 @@ from service.feedback.feedback_flow import (
     apply_feedback_and_rerank,
     fetch_more_pool,
     get_last_feedback,
+    seed_brand_exclusions,
     undo_feedback_and_rerank,
 )
 from service.feedback.pool import reset_page_cursor
@@ -93,7 +94,8 @@ def fetch_initial(
     attach_query(session.id, query_id)
     bg_tasks.add_task(backfill_clip_for_query, query_id)
     reset_page_cursor(query_id)
-    visible = display_items(processed_items, query_params, order_by_vinted=True)
+    eligible = seed_brand_exclusions(query_id, processed_items, request.excludedBrands)
+    visible = display_items(eligible, query_params, order_by_vinted=True)
     return SessionResponse(pool=to_ItemResponse(visible), token=token)
 
 
@@ -107,7 +109,8 @@ def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchRequest) -> 
     create_session(hash_token(token), query_id=query_id)
     bg_tasks.add_task(backfill_clip_for_query, query_id)
     reset_page_cursor(query_id)
-    visible = display_items(processed_items, query_params, order_by_vinted=False)
+    eligible = seed_brand_exclusions(query_id, processed_items, request.excludedBrands)
+    visible = display_items(eligible, query_params, order_by_vinted=False)
     return SessionResponse(pool=to_ItemResponse(visible), token=token)
 
 
@@ -160,6 +163,7 @@ def rerank_batch(
                 feedback_type=event.feedback_type,
                 concept=event.concept,
                 aesthetic=event.aesthetic,
+                brand=event.brand,
             )
             for event in request.feedback
         ]
@@ -232,4 +236,5 @@ def last_feedback(x_session_token: str | None = Header(default=None, alias="X-Se
         "feedback_type": fb.feedback_type,
         "concept": fb.concept,
         "aesthetic": fb.aesthetic,
+        "brand": fb.brand,
     }

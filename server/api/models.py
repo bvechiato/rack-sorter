@@ -14,6 +14,7 @@ class FetchInitialRequest(BaseModel):
     selectedColors: str
     maxPrice: str
     selectedConditions: str
+    excludedBrands: list[str] = Field(default_factory=list, max_length=20)
 
 
 class KeywordSearchRequest(BaseModel):
@@ -25,6 +26,7 @@ class KeywordSearchRequest(BaseModel):
     selectedColors: str
     maxPrice: str
     selectedConditions: str
+    excludedBrands: list[str] = Field(default_factory=list, max_length=20)
 
 
 class ItemResponse(BaseModel):
@@ -33,6 +35,7 @@ class ItemResponse(BaseModel):
     image_url: str
     similarity_score: float
     rerank_score: float | None = None
+    brand: str | None = None
 
 
 class FetchInitialResponse(BaseModel):
@@ -71,17 +74,18 @@ class RerankRequest(BaseModel):
 
 
 class FeedbackEvent(BaseModel):
-    """One queued trait/visual choice, sent when the sheet is dismissed with Done.
+    """One queued trait/visual/aesthetic/brand choice, sent via POST /rerank_batch.
 
-    For aesthetic events (``aesthetic`` set) the lane is absolute: the phrase carries
-    the intent, so ``feedback_type`` is required for wire compatibility but is not
-    used by the aesthetic lane.
+    For aesthetic events (``aesthetic`` set) and brand events (``brand`` set) the lane
+    is global rather than tied to a clicked item: ``MORE`` enables / restores and
+    ``LESS`` disables / excludes.
     """
 
     item_url: str
     feedback_type: Literal["MORE", "LESS"]
     concept: Trait | None = None
     aesthetic: str | None = None
+    brand: str | None = Field(default=None, max_length=50)
 
 
 class BatchRerankRequest(BaseModel):

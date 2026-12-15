@@ -15,6 +15,7 @@ from curl_cffi import requests
 from fastapi import HTTPException
 
 from dtos import SearchItem
+from service.vinted.brand_filter import extract_brand_from_alt
 from service.vinted.vinted_gate import throttle
 
 logger = logging.getLogger(__name__)
@@ -110,7 +111,9 @@ def scrape_vinted_pool(query_params: str) -> list[SearchItem]:
                         continue
 
                     seen_urls.add(full_href)
-                    items_pool.append(SearchItem(title=title, url=full_href, image_url=normalised_img_url))
+                    brand = extract_brand_from_alt(title)
+                    data = {"brand": brand} if brand else {}
+                    items_pool.append(SearchItem(title=title, url=full_href, image_url=normalised_img_url, data=data))
             if len(items_pool) >= 150:
                 break
 

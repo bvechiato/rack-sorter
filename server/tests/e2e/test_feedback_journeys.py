@@ -139,7 +139,13 @@ def test_feedback_last_previews_the_most_recent_event(client, vinted, fake_ml, p
 
     after = client.get("/feedback/last", headers={"X-Session-Token": token})
     assert after.status_code == 200
-    assert after.json() == {"item_url": urls[0], "feedback_type": "MORE", "concept": None, "aesthetic": "flowy"}
+    assert after.json() == {
+        "item_url": urls[0],
+        "feedback_type": "MORE",
+        "concept": None,
+        "aesthetic": "flowy",
+        "brand": None,
+    }
 
 
 @flow_title("Load trait-axis debug radar for pool and item")
@@ -178,3 +184,39 @@ def test_tokens_are_isolated_between_sessions(client, db, vinted, fake_ml):
     other = client.get("/feedback/last", headers={"X-Session-Token": second})
     assert other.status_code == 404
     assert urls  # the first session's rerank still returned a pool
+
+
+@flow_title("Exclude and restore brands as lossless feedback")
+def test_brand_exclusion_filters_and_restores_without_rescraping(client, db, vinted, fake_ml, png_bytes):
+    token = client.post("/analyze", files={"file": ("anchor.png", png_bytes("anchor"), "image/png")}).json()["token"]
+    initial = client.post(
+        "/fetch_initial",
+        json={**KEYWORD_FIELDS, "excludedBrands": ["Shein"]},
+        headers={"X-Session-Token": token},
+    )
+    assert initial.status_code == 200
+    initial_brands = [item["brand"] for item in initial.json()["pool"]]
+    assert "Shein" not in initial_brands
+    assert "Primark" in initial_brands
+    # The full pool is still stored in SQLite so un-excluding Shein restores it losslessly.
+    assert db("SELECT COUNT(*) FROM search_items WHERE query_id = 1")[0][0] == 5
+
+    # Exclude Primark via /rerank_batch.
+    excluded = client.post(
+        "/rerank_batch",
+        json={"feedback": [{"item_url": "", "feedback_type": "LESS", "brand": "Primark"}]},
+        headers={"X-Session-Token": token},
+    )
+    assert excluded.status_code == 200
+    assert "Primark" not in [item["brand"] for item in excluded.json()["pool"]]
+
+    # Restore Shein via MORE feedback (last-write-wins).
+    restored = client.post(
+        "/rerank_batch",
+        json={"feedback": [{"item_url": "", "feedback_type": "MORE", "brand": "Shein"}]},
+        headers={"X-Session-Token": token},
+    )
+    assert restored.status_code == 200
+    restored_brands = [item["brand"] for item in restored.json()["pool"]]
+    assert "Shein" in restored_brands
+    assert "Primark" not in restored_brands

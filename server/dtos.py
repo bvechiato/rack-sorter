@@ -54,9 +54,12 @@ class RerankFeedback:
     feedback_type: str
     concept: str | None = None
     aesthetic: str | None = None
+    brand: str | None = None
 
     @staticmethod
     def from_row(row: tuple) -> "RerankFeedback":
+        if len(row) >= 5:
+            return RerankFeedback(item_url=row[0], feedback_type=row[1], concept=row[2], aesthetic=row[3], brand=row[4])
         if len(row) == 4:
             return RerankFeedback(item_url=row[0], feedback_type=row[1], concept=row[2], aesthetic=row[3])
         if len(row) == 3:

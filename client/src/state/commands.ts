@@ -9,6 +9,7 @@ import {
   undoFeedback,
 } from '../api';
 import type { Trait } from '../static/constants';
+import { MAX_BRAND_LENGTH, MAX_EXCLUDED_BRANDS, normalizeBrandKey } from './filters';
 import { shouldPrefetchMore } from './search';
 import type { AppAction, AppState } from './store';
 import { GLOBAL_FEEDBACK_ITEM_URL } from './types';
@@ -88,6 +89,7 @@ export function search(): Command {
         selectedColors: filters.selectedColors.join(','),
         maxPrice: String(filters.maxPrice),
         selectedConditions: filters.selectedConditions.join(','),
+        ...(filters.excludedBrands.length > 0 ? { excludedBrands: filters.excludedBrands } : {}),
       };
       const poolData = uploadToken
         ? await fetchInitial(common, uploadToken)
@@ -224,6 +226,79 @@ export function toggleAesthetic(phrase: string): Command {
     } catch (err) {
       dispatch({ type: 'REQUEST_FAILED' });
       throw err instanceof Error ? err : new Error('Vector calculation error');
+    }
+  };
+}
+
+export function toggleExcludedBrand(brand: string): Command {
+  return async ({ state, dispatch }) => {
+    const ref = requireSession(state);
+
+    const cleaned = brand.trim().slice(0, MAX_BRAND_LENGTH).trim();
+    const key = normalizeBrandKey(cleaned);
+    if (!key) return;
+
+    const alreadyExcluded = state.filters.excludedBrands.some(
+      existing => normalizeBrandKey(existing) === key,
+    );
+    if (!alreadyExcluded && state.filters.excludedBrands.length >= MAX_EXCLUDED_BRANDS) {
+      throw new Error(`Maximum of ${MAX_EXCLUDED_BRANDS} excluded brands reached.`);
+    }
+
+    dispatch({ type: 'RERANK_START' });
+    prefetchMoreInBackground(state, dispatch, ref.sessionToken);
+
+    try {
+      const rankedData = await rerankBatch({
+        feedback: [
+          {
+            item_url: GLOBAL_FEEDBACK_ITEM_URL,
+            feedback_type: alreadyExcluded ? 'MORE' : 'LESS',
+            brand: cleaned,
+          },
+        ],
+      }, ref.sessionToken);
+      dispatch({
+        type: 'BRAND_EXCLUSION_SUCCESS',
+        pool: rankedData.pool || [],
+        brand: cleaned,
+        excluded: !alreadyExcluded,
+      });
+      await fetchLastFeedback(ref)({ dispatch });
+    } catch (err) {
+      dispatch({ type: 'REQUEST_FAILED' });
+      throw err instanceof Error ? err : new Error('Failed to update excluded brands');
+    }
+  };
+}
+
+export function clearExcludedBrands(): Command {
+  return async ({ state, dispatch }) => {
+    if (state.filters.excludedBrands.length === 0) return;
+    if (!state.search.sessionToken) {
+      dispatch({ type: 'CLEAR_EXCLUDED_BRANDS' });
+      return;
+    }
+
+    const ref = { sessionToken: state.search.sessionToken };
+    dispatch({ type: 'RERANK_START' });
+
+    try {
+      const rankedData = await rerankBatch({
+        feedback: state.filters.excludedBrands.map(brand => ({
+          item_url: GLOBAL_FEEDBACK_ITEM_URL,
+          feedback_type: 'MORE' as const,
+          brand,
+        })),
+      }, ref.sessionToken);
+      dispatch({
+        type: 'CLEAR_EXCLUDED_BRANDS_SUCCESS',
+        pool: rankedData.pool || [],
+      });
+      await fetchLastFeedback(ref)({ dispatch });
+    } catch (err) {
+      dispatch({ type: 'REQUEST_FAILED' });
+      throw err instanceof Error ? err : new Error('Failed to clear excluded brands');
     }
   };
 }

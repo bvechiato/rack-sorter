@@ -284,11 +284,11 @@ export interface components {
         };
         /**
          * FeedbackEvent
-         * @description One queued trait/visual choice, sent when the sheet is dismissed with Done.
+         * @description One queued trait/visual/aesthetic/brand choice, sent via POST /rerank_batch.
          *
-         *     For aesthetic events (``aesthetic`` set) the lane is absolute: the phrase carries
-         *     the intent, so ``feedback_type`` is required for wire compatibility but is not
-         *     used by the aesthetic lane.
+         *     For aesthetic events (``aesthetic`` set) and brand events (``brand`` set) the lane
+         *     is global rather than tied to a clicked item: ``MORE`` enables / restores and
+         *     ``LESS`` disables / excludes.
          */
         FeedbackEvent: {
             /** Item Url */
@@ -302,6 +302,8 @@ export interface components {
             concept?: ("sleeves" | "neckline" | "length" | "pattern" | "fit") | null;
             /** Aesthetic */
             aesthetic?: string | null;
+            /** Brand */
+            brand?: string | null;
         };
         /**
          * FetchInitialRequest
@@ -320,6 +322,8 @@ export interface components {
             maxPrice: string;
             /** Selectedconditions */
             selectedConditions: string;
+            /** Excludedbrands */
+            excludedBrands?: string[];
         };
         /**
          * FetchMoreResponse
@@ -348,6 +352,8 @@ export interface components {
             similarity_score: number;
             /** Rerank Score */
             rerank_score?: number | null;
+            /** Brand */
+            brand?: string | null;
         };
         /**
          * KeywordSearchRequest
@@ -366,6 +372,8 @@ export interface components {
             maxPrice: string;
             /** Selectedconditions */
             selectedConditions: string;
+            /** Excludedbrands */
+            excludedBrands?: string[];
         };
         /**
          * RerankRequest

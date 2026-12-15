@@ -19,6 +19,7 @@ from service.feedback.pool import fetch_more_for_query
 from service.feedback.rerank import rerank
 from service.session.repository import get_results_by_query_id
 from service.timing import timed
+from service.vinted.brand_filter import filter_excluded_brands, sanitize_excluded_brands
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,22 @@ def _display_for_query(items, query_id: int):
 def get_last_feedback(query_id: int) -> RerankFeedback | None:
     """Return the most recent feedback event for a query, or None."""
     return get_last_feedback_for_query(query_id)
+
+
+def seed_brand_exclusions(query_id: int, items, excluded_brands: Sequence[str] | None):
+    """Record persisted brand exclusions as initial feedback and filter the initial window.
+
+    The full pool stays stored in SQLite so un-excluding or undoing a brand immediately
+    restores those items without re-scraping Vinted.
+    """
+    cleaned = sanitize_excluded_brands(excluded_brands)
+    if not cleaned:
+        return items
+    insert_feedback_batch_for_query(
+        query_id,
+        [RerankFeedback(item_url="", feedback_type="LESS", brand=brand) for brand in cleaned],
+    )
+    return filter_excluded_brands(items, cleaned)
 
 
 def apply_feedback_and_rerank(

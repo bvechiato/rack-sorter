@@ -74,6 +74,23 @@ def test_upgrade_adds_native_image_id_column(tmp_path, monkeypatch):
     assert "search_by_image_id" in columns
 
 
+def test_0006_adds_and_removes_brand_column_on_rerank_feedback(tmp_path, monkeypatch):
+    db = tmp_path / "brand_feedback.db"
+    monkeypatch.setattr(config, "DB_PATH", str(db))
+    cfg = _alembic_config()
+
+    command.upgrade(cfg, "0005")
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(rerank_feedback)")}
+    assert "brand" in columns
+
+    command.downgrade(cfg, "0005")
+    with sqlite3.connect(db) as conn:
+        columns_after = {row[1] for row in conn.execute("PRAGMA table_info(rerank_feedback)")}
+    assert "brand" not in columns_after
+
+
 def test_0004_backfills_feedback_with_the_newest_query_per_upload(tmp_path, monkeypatch):
     db = tmp_path / "query_keyed.db"
     monkeypatch.setattr(config, "DB_PATH", str(db))

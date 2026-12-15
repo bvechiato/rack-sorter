@@ -78,6 +78,16 @@ export type SearchAction =
       phrase: string;
       active: boolean;
     }
+  | {
+      type: 'BRAND_EXCLUSION_SUCCESS';
+      pool: Item[];
+      brand: string;
+      excluded: boolean;
+    }
+  | {
+      type: 'CLEAR_EXCLUDED_BRANDS_SUCCESS';
+      pool: Item[];
+    }
   | { type: 'FETCH_MORE_START'; sessionToken: string }
   | { type: 'FETCH_MORE_SUCCESS'; sessionToken: string; added: number; exhausted: boolean }
   | { type: 'FETCH_MORE_FAILED'; sessionToken: string }
@@ -92,9 +102,9 @@ export type SearchAction =
   | { type: 'PROFILE_LOAD_SUCCESS'; profile: TraitProfile; sessionToken: string }
   | { type: 'PROFILE_LOAD_ERROR'; message: string; sessionToken: string };
 
-/** Aesthetic phrases are removed by their StyleStrip chip, never by the undo bar. */
+/** Aesthetic phrases and brand exclusions are removed by their own chips, never by the undo bar. */
 function isUndoable(event: LastFeedback | null): boolean {
-  return Boolean(event && !event.aesthetic);
+  return Boolean(event && !event.aesthetic && !event.brand);
 }
 
 /** True when this rating submission should fire a background /fetch_more call. */
@@ -168,6 +178,10 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
           : [...state.aesthetics, phrase],
       };
     }
+
+    case 'BRAND_EXCLUSION_SUCCESS':
+    case 'CLEAR_EXCLUDED_BRANDS_SUCCESS':
+      return applyRerank(state, action.pool);
 
     case 'FETCH_MORE_START':
       if (state.sessionToken !== action.sessionToken) return state;
@@ -283,7 +297,7 @@ export const selectBusy = (state: SearchState): boolean =>
 /** Human-readable label for the undo bar, derived from server feedback + current pool. */
 export function selectUndoPreview(state: SearchState): string | null {
   const { lastFeedback } = state;
-  if (!lastFeedback || lastFeedback.aesthetic) return null;
+  if (!lastFeedback || lastFeedback.aesthetic || lastFeedback.brand) return null;
   if (lastFeedback.concept) return `${lastFeedback.feedback_type} ${lastFeedback.concept}`;
 
   const item = state.products.find(product => product.url === lastFeedback.item_url);

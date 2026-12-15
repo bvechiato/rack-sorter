@@ -13,6 +13,7 @@ import curl_cffi
 from curl_cffi import requests
 
 from dtos import SearchItem
+from service.vinted.brand_filter import extract_brand_from_alt
 from service.vinted.vinted_gate import throttle
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,8 @@ _TITLE = re.compile(r'"title":"([^"]*)"')
 _URL = re.compile(r'"url":"(/items/[^"]+)"')
 _THUMBNAIL = re.compile(r'"thumbnailUrl":"([^"]+)"')
 _SCORE = re.compile(r'"searchScore":(\d+(?:\.\d+)?)')
+_FIRST_LINE = re.compile(r'"firstLine":"([^"]*)"')
+_ACCESSIBILITY_LABEL = re.compile(r'"accessibilityLabel":"([^"]*)"')
 _TOTAL_PAGES = re.compile(r'"total_pages":(\d+)')
 
 
@@ -146,12 +149,19 @@ def parse_catalog_html(html: str) -> NativePage:
         title_match = _TITLE.search(chunk)
         image_match = _THUMBNAIL.search(chunk)
         score_match = _SCORE.search(chunk)
+        first_line_match = _FIRST_LINE.search(chunk)
+        alt_match = _ACCESSIBILITY_LABEL.search(chunk)
         image_url = normalise_image_url(image_match.group(1)) if image_match else None
 
-        data = {}
+        data: dict[str, object] = {}
         if score_match:
             # Ordinal, non-comparable across responses: metadata only, never a rank.
             data["vinted_search_score"] = float(score_match.group(1))
+        brand = first_line_match.group(1).strip() if first_line_match else ""
+        if not brand or brand == "$undefined":
+            brand = extract_brand_from_alt(alt_match.group(1)) or "" if alt_match else ""
+        if brand:
+            data["brand"] = brand
         items.add(
             SearchItem(
                 title=title_match.group(1) if title_match else "Secondhand Item",

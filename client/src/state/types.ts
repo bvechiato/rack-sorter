@@ -13,6 +13,7 @@ export interface LastFeedback {
   feedback_type: string;
   concept?: string | null;
   aesthetic?: string | null;
+  brand?: string | null;
 }
 
 /**

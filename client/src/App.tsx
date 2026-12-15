@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import Header from './components/Header';
 import ErrorBoundary from './components/ErrorBoundary';
 import SearchActionBar from './components/SearchActionBar';
 import StyleStrip from './components/StyleStrip';
+import BrandExcludeBar from './components/BrandExcludeBar';
 import KeywordSuggestions from './components/KeywordSuggestions';
 import PreferencesPanel from './components/preferences/PreferencesPanel';
 import ProductGrid from './components/product/ProductGrid';
@@ -24,6 +26,7 @@ function App() {
   const { state } = useStore();
   const actions = useActions();
   const { analysis, filters, search, ui } = state;
+  const [brandExcludeOpen, setBrandExcludeOpen] = useState(false);
 
   const loading = selectLoading(search);
   const refreshingWithNewResults = selectRefreshingWithNewResults(search);
@@ -47,6 +50,12 @@ function App() {
   };
   const handleToggleAesthetic = async (phrase: string) => {
     try { await actions.toggleAesthetic(phrase); } catch (err) { actions.showError(errorMessage(err)); }
+  };
+  const handleToggleExcludedBrand = async (brand: string) => {
+    try { await actions.toggleExcludedBrand(brand); } catch (err) { actions.showError(errorMessage(err)); }
+  };
+  const handleClearExcludedBrands = async () => {
+    try { await actions.clearExcludedBrands(); } catch (err) { actions.showError(errorMessage(err)); }
   };
   const handleFeedback = async (itemUrl: string, feedbackType: 'MORE' | 'LESS') => {
     try { await actions.submitFeedback(itemUrl, feedbackType); } catch (err) { actions.showError(errorMessage(err)); }
@@ -115,15 +124,53 @@ function App() {
                     ? 'No results'
                     : `${search.products.length} results for ${analysis.confirmedKeyword}`}
               </b>
-              <button type="button" className="results-edit" onClick={actions.editSearch}>Edit</button>
+              <div className="results-topbar-actions">
+                {screen !== 'loading' && (
+                  <button
+                    type="button"
+                    className={`results-exclude-brands${brandExcludeOpen || filters.excludedBrands.length > 0 ? ' is-active' : ''}`}
+                    aria-expanded={brandExcludeOpen}
+                    onClick={() => setBrandExcludeOpen(open => !open)}
+                  >
+                    Exclude brands
+                    {filters.excludedBrands.length > 0 && (
+                      <span className="results-exclude-badge">{filters.excludedBrands.length}</span>
+                    )}
+                  </button>
+                )}
+                <button type="button" className="results-edit" onClick={actions.editSearch}>Edit</button>
+              </div>
             </div>
+
+            {screen !== 'loading' && (
+              <BrandExcludeBar
+                open={brandExcludeOpen}
+                excludedBrands={filters.excludedBrands}
+                disabled={loading}
+                onToggleBrand={handleToggleExcludedBrand}
+                onClearAll={handleClearExcludedBrands}
+              />
+            )}
 
             {screen === 'loading' ? (
               <LoadingIndicator />
             ) : screen === 'empty' ? (
               <div className="empty-state">
                 <h2>No listings matched these filters</h2>
-                <p>Try a broader size, price or colour — or edit your search.</p>
+                {filters.excludedBrands.length > 0 ? (
+                  <p>
+                    Excluded brands ({filters.excludedBrands.join(', ')}) may have filtered out all listings.
+                  </p>
+                ) : (
+                  <p>Try a broader size, price or colour — or edit your search.</p>
+                )}
+                {filters.excludedBrands.length > 0 && (
+                  <>
+                    <button type="button" className="chip on" onClick={handleClearExcludedBrands}>
+                      Clear brand exclusions
+                    </button>{' '}
+                  </>
+                )}
                 <button type="button" className="chip" onClick={actions.editSearch}>Edit search</button>{' '}
                 <button type="button" className="chip" onClick={actions.clearFilters}>Clear filters</button>
               </div>
@@ -171,6 +218,7 @@ function App() {
             onClose={actions.closeTraitSheet}
             onApply={(picks) => actions.applyTraitPicks(tunedItem.url, picks)}
             onFeedback={(direction) => handleFeedback(tunedItem.url, direction)}
+            onExcludeBrand={handleToggleExcludedBrand}
           />
         )}
 

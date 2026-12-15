@@ -31,9 +31,10 @@ export const CANNED_ANALYZE_RESPONSE: AnalyseAnchorImageResponse = {
   analysis: CANNED_ANALYSIS,
 };
 
-function item(n: number, title: string, score: number): ItemResponse {
+function item(n: number, title: string, score: number, brand: string): ItemResponse {
   return {
     title,
+    brand,
     url: `https://www.vinted.fr/items/${1000 + n}`,
     image_url: PIXEL_DATA_URI,
     similarity_score: score,
@@ -43,10 +44,10 @@ function item(n: number, title: string, score: number): ItemResponse {
 
 /** Canned listing pool (≥3 deterministic real-shaped items; unique `url`). */
 export const CANNED_POOL: ItemResponse[] = [
-  item(1, 'Striped cotton tee, blue, M', 0.98),
-  item(2, 'Navy striped shirt, S', 0.91),
-  item(3, 'Light striped blouse, L', 0.87),
-  item(4, 'White striped tee, XS', 0.82),
+  item(1, 'Striped cotton tee, blue, M', 0.98, 'Shein'),
+  item(2, 'Navy striped shirt, S', 0.91, 'AllSaints'),
+  item(3, 'Light striped blouse, L', 0.87, 'Zara'),
+  item(4, 'White striped tee, XS', 0.82, 'Primark'),
 ];
 
 /** Deterministic rerank output: same items, reversed order. */

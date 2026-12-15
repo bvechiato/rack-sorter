@@ -10,6 +10,7 @@ from service.feedback.anchors import trait_anchor, visual_anchor
 from service.feedback.trait_scoring import apply_trait_modifiers
 from service.ml.clip_vectors import CLIP_DIM, ensure_clip_embeddings
 from service.search.scoring import build_intent_vector, compute_base_visual_scores
+from service.vinted.brand_filter import active_excluded_brands, filter_excluded_brands
 
 logger = logging.getLogger(__name__)
 
@@ -24,11 +25,12 @@ def rerank(
 ) -> list[SearchItem]:
     logger.debug("Running dual-engine rerank pipeline on %d items.", len(previous_results))
 
-    # Aesthetic events are absolute (they carry a phrase, not a clicked item), so they must
+    # Aesthetic and brand events are absolute (not tied to a clicked item), so they must
     # not leak into the visual lane.
-    image_fb = [fb for fb in feedback_history if not fb.concept and not fb.aesthetic]
+    image_fb = [fb for fb in feedback_history if not fb.concept and not fb.aesthetic and not fb.brand]
     trait_fb = [fb for fb in feedback_history if fb.concept]
     aesthetic_fb = [fb for fb in feedback_history if fb.aesthetic and not fb.concept]
+    brand_fb = [fb for fb in feedback_history if fb.brand and not fb.concept and not fb.aesthetic]
 
     items = list(previous_results)
     anchor_embedding = visual_anchor(upload_id, items)
@@ -55,4 +57,7 @@ def rerank(
         apply_aesthetic_modifiers(items_with_base_scores, aesthetic_fb)
 
     items_with_base_scores.sort(key=lambda x: x.rerank_score, reverse=True)
+    excluded = active_excluded_brands(brand_fb)
+    if excluded:
+        return filter_excluded_brands(items_with_base_scores, excluded)
     return items_with_base_scores

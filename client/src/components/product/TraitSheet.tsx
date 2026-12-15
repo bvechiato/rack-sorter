@@ -14,6 +14,8 @@ interface TraitSheetProps {
   onApply: (picks: TraitPicks) => Promise<void>;
   /** More/Less like this listing; applies immediately and closes the sheet. */
   onFeedback?: (direction: Direction) => Promise<void>;
+  /** Exclude this listing's brand; applies immediately and closes the sheet. */
+  onExcludeBrand?: (brand: string) => Promise<void>;
   /** Traits already applied to this item, so reopening the sheet reflects them. */
   appliedPicks?: TraitPicks;
   /** Debug view of the scorer's current axis positions. */
@@ -56,6 +58,7 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
   item,
   onApply,
   onFeedback,
+  onExcludeBrand,
   appliedPicks,
   profile,
   profileError,
@@ -124,6 +127,20 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
     }
   };
 
+  const excludeBrand = async (brand: string) => {
+    if (applying) return;
+    try {
+      await onExcludeBrand?.(brand);
+      onClose();
+    } catch {
+      // App surfaces the error toast; keep sheet open on failure.
+    }
+  };
+
+  const canExcludeBrand = Boolean(
+    onExcludeBrand && item.brand && item.brand.trim().toLowerCase() !== 'unbranded',
+  );
+
   const active = Object.entries(picks) as [Trait, Direction][];
   const pickCount = active.length;
 
@@ -145,6 +162,7 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
           <header className="trait-sheet-head">
             <img className="trait-sheet-thumb" src={item.image_url} alt="" />
             <div className="trait-sheet-heading">
+              {item.brand && <div className="trait-sheet-brand">{item.brand}</div>}
               <div className="trait-sheet-title" id="trait-sheet-title">{item.title}</div>
               <a className="trait-sheet-vinted" href={item.url} target="_blank" rel="noopener noreferrer">View on Vinted ↗</a>
             </div>
@@ -157,6 +175,16 @@ const TraitSheet: React.FC<TraitSheetProps> = ({
               <button type="button" className="trait-react-btn more" disabled={applying} onClick={() => rate('MORE')}><b>More like this</b></button>
               <button type="button" className="trait-react-btn less" disabled={applying} onClick={() => rate('LESS')}><b>Less like this</b></button>
             </div>
+            {canExcludeBrand && item.brand && (
+              <button
+                type="button"
+                className="trait-exclude-brand-btn"
+                disabled={applying}
+                onClick={() => excludeBrand(item.brand!)}
+              >
+                <span aria-hidden="true">⊘</span> Exclude all {item.brand}
+              </button>
+            )}
           </section>
 
           <section className="trait-sheet-section">
