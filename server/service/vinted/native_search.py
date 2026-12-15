@@ -1,8 +1,7 @@
-"""Vinted's native image-search path: guest session → query-image upload → catalog RSC.
+"""Vinted native image search: guest session, query-image upload, catalog parsing.
 
-Importing this module has no side effects. Sessions are created per call so guest
-cookies never leak across uploads or survive a restart. This is the preferred seed
-source; the keyword scraper in ``service.scraper`` stays as the deprecated fallback.
+Sessions are created per call so guest cookies never leak across uploads or restarts.
+The keyword scraper in ``service.vinted.scraper`` remains the deprecated fallback.
 """
 
 import logging
@@ -14,12 +13,11 @@ import curl_cffi
 from curl_cffi import requests
 
 from dtos import SearchItem
-from service.vinted_gate import throttle
+from service.vinted.vinted_gate import throttle
 
 logger = logging.getLogger(__name__)
 
-# Hosts can be overridden (e.g. `RS_VINTED_HOST=http://127.0.0.1:PORT` for the hermetic
-# E2E stub server); defaults are production Vinted.
+# Hosts are overridable so hermetic tests can point at a local stub server.
 VINTED_HOST = os.getenv("RS_VINTED_HOST", "https://www.vinted.co.uk")
 API_HOST = os.getenv("RS_VINTED_API_HOST", "https://api.vinted.co.uk")
 IMPERSONATE = "chrome124"
@@ -46,15 +44,15 @@ class NativePage:
     total_pages: int | None = None
 
 
-def _close_session(session: requests.Session) -> None:
-    """Close a curl_cffi session if it exposes ``close()`` (test fakes may omit it)."""
+def close_session(session: requests.Session) -> None:
+    """Close a session if it exposes ``close()`` (test fakes may omit it)."""
     close = getattr(session, "close", None)
     if callable(close):
         close()
 
 
-def _guest_session() -> requests.Session:
-    """Mint anonymous cookies with a homepage GET; the upload and catalog need them."""
+def create_guest_session() -> requests.Session:
+    """Mint anonymous cookies with a homepage GET; upload and catalog need them."""
     session: requests.Session = requests.Session()
     try:
         throttle()
@@ -62,7 +60,7 @@ def _guest_session() -> requests.Session:
         if response.status_code != 200:
             raise NativeSearchError(f"Vinted guest session failed ({response.status_code})")
     except BaseException:
-        _close_session(session)
+        close_session(session)
         raise
     return session
 
@@ -70,9 +68,9 @@ def _guest_session() -> requests.Session:
 def upload_query_image(image_bytes: bytes, content_type: str = "image/jpeg") -> str:
     """Upload the reference photo and return its ``search_by_image_id``."""
     extension = {"image/png": "png", "image/webp": "webp"}.get(content_type, "jpg")
-    session = _guest_session()
+    session = create_guest_session()
     try:
-        # curl_cffi has no requests-style `files=`; it uses a CurlMime that must be closed.
+        # curl_cffi has no requests-style `files=`; its CurlMime must be closed explicitly.
         multipart = curl_cffi.CurlMime()
         multipart.addpart(
             name="stream",
@@ -102,12 +100,12 @@ def upload_query_image(image_bytes: bytes, content_type: str = "image/jpeg") -> 
             raise NativeSearchError("Vinted upload response had no image id")
         return image_id
     finally:
-        _close_session(session)
+        close_session(session)
 
 
 def fetch_image_search_page(params: str) -> NativePage:
     """Fetch one catalog page of image-search results and parse its RSC payload."""
-    session = _guest_session()
+    session = create_guest_session()
     try:
         throttle()
         response = session.get(
@@ -124,7 +122,7 @@ def fetch_image_search_page(params: str) -> NativePage:
             raise NativeSearchError("Vinted image-search catalog contained no usable items")
         return page
     finally:
-        _close_session(session)
+        close_session(session)
 
 
 def parse_catalog_html(html: str) -> NativePage:
@@ -135,7 +133,6 @@ def parse_catalog_html(html: str) -> NativePage:
     seen_urls: set[str] = set()
     starts = [match.start() for match in _ITEM_START.finditer(payload)]
     for index, start in enumerate(starts):
-        # Keep the item's own catalogTracking block: the visual score lives there.
         end = starts[index + 1] if index + 1 < len(starts) else len(payload)
         chunk = payload[start:end]
 
@@ -149,7 +146,7 @@ def parse_catalog_html(html: str) -> NativePage:
         title_match = _TITLE.search(chunk)
         image_match = _THUMBNAIL.search(chunk)
         score_match = _SCORE.search(chunk)
-        image_url = _normalise_image_url(image_match.group(1)) if image_match else None
+        image_url = normalise_image_url(image_match.group(1)) if image_match else None
 
         data = {}
         if score_match:
@@ -171,7 +168,7 @@ def parse_catalog_html(html: str) -> NativePage:
     return NativePage(items=items, total_pages=int(pages.group(1)) if pages else None)
 
 
-def _normalise_image_url(url: str) -> str:
+def normalise_image_url(url: str) -> str:
     if url.startswith("//"):
         return f"https:{url}"
     return url

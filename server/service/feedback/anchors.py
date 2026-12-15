@@ -11,8 +11,8 @@ import logging
 import numpy as np
 
 from model.repository.user_uploads import get_embedding_by_upload_id
-from service.clip_vectors import CLIP_DIM, get_anchor_clip_embedding
-from service.scoring import DINO_DIM
+from service.ml.clip_vectors import CLIP_DIM, get_anchor_clip_embedding
+from service.search.scoring import DINO_DIM
 
 logger = logging.getLogger(__name__)
 

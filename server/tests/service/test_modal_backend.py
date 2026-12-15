@@ -15,9 +15,12 @@ import pytest
 from PIL import Image
 
 import config
+import service.ml.ml_backend.ml_backend as ml_backend
+import service.ml.ml_backend.modal_ml_backend as modal_ml_backend
 from dtos import SearchItem
-from service import background_clip, clip_vectors, identifier, ml_client, rank
-from service.ml_backend import ml_backend, modal_ml_backend
+from service.ml import clip_vectors, dino_backend, identifier, image_fetcher, ml_client
+from service.search import anchor
+from service.session import background_clip
 
 SERVER_ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,7 +41,7 @@ def _unit_vec(dim: int, idx: int = 0) -> list[float]:
 def test_importing_ml_backend_does_not_import_torch_or_transformers():
     """Modal web-tier isolation: importing `ml_backend` must not pull in local ML libraries."""
     code = (
-        "import sys, service.ml_backend; "
+        "import sys, service.ml.ml_backend; "
         "assert 'torch' not in sys.modules, 'torch was imported eagerly'; "
         "assert 'transformers' not in sys.modules, 'transformers was imported eagerly'"
     )
@@ -245,12 +248,12 @@ def test_modal_backend_rank_pool_skips_local_downloads_nulls_and_bad_shapes(monk
     monkeypatch.setattr(config, "ML_BACKEND", "modal")
     monkeypatch.setattr(modal_ml_backend, "get_embedding_by_upload_id", lambda _uid: _unit_vec(768, 0))
     monkeypatch.setattr(
-        rank,
-        "_download_images",
+        image_fetcher,
+        "download_images",
         lambda _items: pytest.fail("Modal mode must not download candidate images on the web tier"),
     )
     monkeypatch.setattr(
-        rank,
+        dino_backend,
         "get_dino_model",
         lambda: pytest.fail("Modal mode must not load local DINO"),
     )
@@ -287,7 +290,7 @@ def test_modal_backend_legacy_anchor_fallback_uses_modal_not_local_dino(monkeypa
     inserted: list[tuple[int, list[float]]] = []
     monkeypatch.setattr(modal_ml_backend, "insert_embedding_for_upload", lambda uid, vec: inserted.append((uid, vec)))
     monkeypatch.setattr(
-        rank,
+        anchor,
         "process_and_normalise",
         lambda _b: pytest.fail("Modal anchor fallback must not invoke local DINO"),
     )

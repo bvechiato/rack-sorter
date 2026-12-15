@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import service.repository as repo
+import service.session.repository as repo
 
 
 def test_get_upload_bytes_by_id_reads_file(tmp_path, monkeypatch):

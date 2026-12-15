@@ -16,20 +16,20 @@ from api.models import (
 )
 from api.tokens import hash_token, new_token
 from dtos import RerankFeedback, SessionDTO
-from service.background_clip import backfill_clip_for_query
-from service.display import display_items
 from service.eval_db import save_query_to_db
-from service.feedback_flow import (
+from service.feedback.display import display_items
+from service.feedback.feedback_flow import (
     InvalidFeedbackError,
     apply_feedback_and_rerank,
     fetch_more_pool,
     get_last_feedback,
     undo_feedback_and_rerank,
 )
-from service.pool import reset_page_cursor
-from service.profile import EmptyTraitProfileError, build_trait_profile
-from service.seed_flow import build_ranked_pool
-from service.session import (
+from service.feedback.pool import reset_page_cursor
+from service.feedback.profile import EmptyTraitProfileError, build_trait_profile
+from service.session.background_clip import backfill_clip_for_query
+from service.session.seed_flow import build_ranked_pool
+from service.session.session import (
     UnknownTokenError,
     attach_query,
     create_session,

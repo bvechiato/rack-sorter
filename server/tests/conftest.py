@@ -10,7 +10,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import api.limits as limits  # noqa: E402
-import service.vinted_gate as vinted_gate  # noqa: E402
+import service.vinted.vinted_gate as vinted_gate  # noqa: E402
 
 
 def pytest_addoption(parser):

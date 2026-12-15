@@ -1,3 +1,5 @@
+"""FashionCLIP text/image embeddings and zero-shot tag classification."""
+
 import io
 import logging
 import threading
@@ -12,8 +14,7 @@ from service.static.CONSTANTS import CANDIDATE_TAGS, CATEGORY_HIERARCHY, COLOUR_
 
 logger = logging.getLogger(__name__)
 
-# Lazily loaded (on first use) so importing this module never downloads a model.
-# `model`/`processor` are module globals so tests can monkeypatch them directly.
+# Lazy globals keep model downloads off the import path.
 model = None
 processor = None
 
@@ -44,8 +45,7 @@ def get_clip_processor():
 
 CONCEPT_VOCABULARY = list(dict.fromkeys(CANDIDATE_TAGS))
 
-# Fixed vocabularies (tags, colours, categories) are reused on every upload. Free-text
-# aesthetic phrases also pass through here, so the cache is bounded and cleared if large.
+# Free-text phrases share this cache with fixed vocabularies, so it must stay bounded.
 _text_embeddings_cache: dict[tuple[str, ...], np.ndarray] = {}
 
 
@@ -75,7 +75,6 @@ def precompute_concept_embeddings(concepts: list[str]) -> np.ndarray:
     return get_text_embeddings(concepts)
 
 
-# Global cache of concept vectors (Shape: [len(unique_tags), 512]), built on first use.
 _concept_embeddings = None
 
 
@@ -89,16 +88,15 @@ def get_concept_embeddings() -> np.ndarray:
 
 
 def extract_tags_from_image(image_bytes: bytes) -> dict:
-    """Uses zero-shot classification to confirm item structure archetype tags."""
+    """Confirm the garment's category, keywords and colour from an uploaded photo."""
     image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     image_greyscale = image.convert("L")
 
-    # CLIP not that good at identifying categories, so we first identify the major category and then the sub-category
+    # CLIP is weak on category names, so narrow to a major category before choosing a sub-category.
     major_cat = zero_shot_classification(image, list(CATEGORY_HIERARCHY.keys()), limit=1)["archetype"]
     sub_categories = CATEGORY_HIERARCHY.get(major_cat, ["All clothes"])
     suggested_category = zero_shot_classification(image, sub_categories, limit=1)
 
-    # Use zero-shot classification to identify keywords and colours
     suggested_tags = zero_shot_classification(image_greyscale, CANDIDATE_TAGS)
     suggested_colours = zero_shot_classification(image, list(COLOUR_MAP.keys()), limit=3)
 
@@ -111,7 +109,7 @@ def extract_tags_from_image(image_bytes: bytes) -> dict:
     }
 
 
-def _image_features(image: Image.Image) -> np.ndarray:
+def embed_clip_image(image: Image.Image) -> np.ndarray:
     """Normalised FashionCLIP image vector for a PIL image."""
     proc = get_clip_processor()
     mdl = get_clip_model()
@@ -122,27 +120,23 @@ def _image_features(image: Image.Image) -> np.ndarray:
     return features.squeeze().numpy()
 
 
-def _candidate_probabilities(image: Image.Image, candidate_tags: list[str]) -> np.ndarray:
+def rank_candidates_by_text(image: Image.Image, candidate_tags: list[str]) -> np.ndarray:
     """Softmax over cached text vectors and one image pass, including CLIP's logit scale."""
     text_features = get_text_embeddings(candidate_tags)
-    image_features = _image_features(image).reshape(1, -1)
+    image_features = embed_clip_image(image).reshape(1, -1)
     scale = float(get_clip_model().logit_scale.exp().item())
     logits = image_features @ text_features.T * scale
     return torch.softmax(torch.from_numpy(logits), dim=-1).numpy()[0]
 
 
 def zero_shot_classification(image: Image.Image, candidate_tags: list[str], limit: int = 5) -> dict:
+    """Return the best-scoring tags (scored above 0.1) and the single best label."""
     # Duplicate labels would get identical scores and survive into the top N twice.
     candidate_tags = list(dict.fromkeys(candidate_tags))
-    probs = _candidate_probabilities(image, candidate_tags)
+    probs = rank_candidates_by_text(image, candidate_tags)
 
     sorted_pairs = sorted(zip(candidate_tags, probs, strict=False), key=lambda x: x[1], reverse=True)
-
-    # Filter: Keep only those above threshold
-    filtered_pairs = [pair for pair in sorted_pairs if pair[1] >= 0.1]
-
-    # Take up to 'limit' after filtering
-    final_tags = filtered_pairs[:limit]
+    final_tags = [pair for pair in sorted_pairs if pair[1] >= 0.1][:limit]
 
     return {
         "archetype": final_tags[0][0] if final_tags else sorted_pairs[0][0],
@@ -151,6 +145,5 @@ def zero_shot_classification(image: Image.Image, candidate_tags: list[str], limi
 
 
 def get_single_clip_embedding(image_bytes: bytes) -> np.ndarray:
-    """Helper to generate a clean, normalized FashionCLIP vector from image bytes."""
     image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    return _image_features(image)
+    return embed_clip_image(image)

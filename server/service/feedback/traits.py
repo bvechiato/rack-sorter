@@ -58,7 +58,7 @@ def get_trait_axes() -> dict[str, np.ndarray]:
     if _axes:
         return _axes
 
-    from service.ml_backend import get_ml_backend
+    from service.ml.ml_backend.ml_backend import get_ml_backend
 
     prompts = []
     for key in TRAIT_KEYS:

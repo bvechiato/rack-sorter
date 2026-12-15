@@ -12,12 +12,12 @@ import numpy as np
 import pytest
 
 import config
-import service.identifier as identifier
-import service.ml_backend.ml_backend as ml_backend
-import service.ml_client as ml_client
-import service.rank as rank
-from service.clip_vectors import CLIP_DIM
-from service.scoring import DINO_DIM
+import service.ml.dino_backend as dino_backend
+import service.ml.identifier as identifier
+import service.ml.ml_backend.ml_backend as ml_backend
+import service.ml.ml_client as ml_client
+from service.ml.clip_vectors import CLIP_DIM
+from service.search.scoring import DINO_DIM
 from tests.e2e.flow_recorder import flow_title
 
 SUITE_TITLE = "Modal ML backend"
@@ -126,8 +126,10 @@ def modal_stub(monkeypatch):
     monkeypatch.setattr(identifier, "_text_embeddings_cache", {})
     monkeypatch.setattr(identifier, "_concept_embeddings", None)
     # Prove local ML models and local candidate image downloads are never touched in modal mode.
-    monkeypatch.setattr(rank, "get_dino_model", lambda: pytest.fail("local DINO must not load in modal mode"))
-    monkeypatch.setattr(rank, "get_dino_session", lambda: pytest.fail("local ONNX must not load in modal mode"))
+    monkeypatch.setattr(dino_backend, "get_dino_model", lambda: pytest.fail("local DINO must not load in modal mode"))
+    monkeypatch.setattr(
+        dino_backend, "get_dino_session", lambda: pytest.fail("local ONNX must not load in modal mode")
+    )
     monkeypatch.setattr(identifier, "get_clip_model", lambda: pytest.fail("local CLIP must not load in modal mode"))
     try:
         yield stub

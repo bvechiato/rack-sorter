@@ -14,10 +14,10 @@ from model.repository.feedback import (
     insert_feedback_batch_for_query,
 )
 from model.repository.query import get_query_by_id
-from service.display import display_items
-from service.pool import fetch_more_for_query
-from service.repository import get_results_by_query_id
-from service.rerank import rerank
+from service.feedback.display import display_items
+from service.feedback.pool import fetch_more_for_query
+from service.feedback.rerank import rerank
+from service.session.repository import get_results_by_query_id
 from service.timing import timed
 
 logger = logging.getLogger(__name__)

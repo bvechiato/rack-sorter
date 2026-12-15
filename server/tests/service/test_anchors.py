@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 
-import service.anchors as anchors
+import service.feedback.anchors as anchors
 from dtos import SearchItem
-from service.clip_vectors import CLIP_DIM
-from service.scoring import DINO_DIM
+from service.ml.clip_vectors import CLIP_DIM
+from service.search.scoring import DINO_DIM
 
 
 def _one_hot(dim: int, index: int, sign: float = 1.0) -> list[float]:

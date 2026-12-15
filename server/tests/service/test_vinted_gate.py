@@ -3,9 +3,9 @@
 import contextlib
 from types import SimpleNamespace
 
-import service.native_search as native
-import service.scraper as scraper
-import service.vinted_gate as gate
+import service.vinted.native_search as native
+import service.vinted.scraper as scraper
+import service.vinted.vinted_gate as gate
 
 
 class _Clock:
@@ -78,7 +78,7 @@ def test_every_outbound_call_site_uses_the_gate(monkeypatch):
     monkeypatch.setattr(native.curl_cffi, "CurlMime", lambda: Mime())
     monkeypatch.setattr(scraper, "requests", SimpleNamespace(get=lambda *_a, **_k: Response()))
 
-    native._guest_session()  # guest homepage GET
+    native.create_guest_session()  # guest homepage GET
     native.upload_query_image(b"bytes")  # guest GET + image upload POST
     with contextlib.suppress(native.NativeSearchError):
         native.fetch_image_search_page("q=1")  # guest GET + catalog GET (empty stub HTML; gate ran first)

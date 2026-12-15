@@ -4,18 +4,12 @@ import logging
 from collections.abc import Collection
 
 from dtos import RerankFeedback, SearchItem
-from service import traits
-from service.aesthetic_scoring import apply_aesthetic_modifiers
-from service.anchors import trait_anchor, visual_anchor
-from service.clip_vectors import CLIP_DIM, ensure_clip_embeddings
-from service.scoring import build_intent_vector, compute_base_visual_scores
-from service.trait_scoring import (  # noqa: F401
-    _assert_same_space,
-    _axis_z_scores,
-    _find_item,
-    _unit,
-    apply_trait_modifiers,
-)
+from service.feedback import traits
+from service.feedback.aesthetic_scoring import apply_aesthetic_modifiers
+from service.feedback.anchors import trait_anchor, visual_anchor
+from service.feedback.trait_scoring import apply_trait_modifiers
+from service.ml.clip_vectors import CLIP_DIM, ensure_clip_embeddings
+from service.search.scoring import build_intent_vector, compute_base_visual_scores
 
 logger = logging.getLogger(__name__)
 

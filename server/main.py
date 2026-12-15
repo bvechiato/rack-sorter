@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
 
     if RETENTION_DAYS > 0:
         try:
-            from service.repository import prune_expired_data
+            from service.session.repository import prune_expired_data
 
             pruned = prune_expired_data(RETENTION_DAYS)
             if any(pruned.values()):
@@ -62,7 +62,7 @@ async def lifespan(app: FastAPI):
         # Best-effort: a failed download must not stop the app from serving /health.
         # The lazy getters will retry when a request actually needs the model.
         try:
-            from service.ml_backend import get_ml_backend
+            from service.ml.ml_backend.ml_backend import get_ml_backend
 
             get_ml_backend().warm()
             logger.info("Models warmed; ready to serve")
@@ -72,7 +72,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        from service.ml_client import close_http_client
+        from service.ml.ml_client import close_http_client
 
         close_http_client()
 

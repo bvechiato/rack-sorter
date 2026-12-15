@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from dtos import SearchItem
-from service import seed_flow
-from service.native_search import NativePage, NativeSearchError
+from service.session import seed_flow
+from service.vinted.native_search import NativePage, NativeSearchError
 
 
 def _request(**overrides):

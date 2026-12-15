@@ -9,8 +9,10 @@ from alembic.config import Config
 import config
 from model.repository import constants as repo_constants
 from model.repository.user_uploads import insert_user_upload
-from service import clip_vectors, eval_db, rank
-from service import repository as upload_repository
+from service import eval_db
+from service.ml import clip_vectors
+from service.search import anchor
+from service.session import repository as upload_repository
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
 ALEMBIC_INI = SERVER_DIR / "alembic.ini"
@@ -90,14 +92,14 @@ def test_anchor_clip_embedding_comes_from_db_without_flag(tmp_path, monkeypatch)
 
 def test_anchor_dino_array_comes_from_db_without_flag(tmp_path, monkeypatch):
     _fresh_db(tmp_path, monkeypatch)
-    monkeypatch.setattr(rank, "SAVE_UPLOAD_IMAGES", False)
+    monkeypatch.setattr(anchor, "SAVE_UPLOAD_IMAGES", False)
     monkeypatch.setattr(
-        rank,
+        anchor,
         "get_upload_bytes_by_id",
         lambda _: pytest.fail("file fallback must not run when the flag is off"),
     )
     upload_id = insert_user_upload(None, DINO, CLIP)
 
-    array = rank._anchor_array(upload_id)
+    array = anchor.load_anchor_array(upload_id)
 
     assert np.allclose(array, np.asarray(DINO, dtype=float).reshape(1, -1))

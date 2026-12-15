@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 
-import service.identifier as identifier
+import service.ml.identifier as identifier
 
 
 class FakeImage:
@@ -25,7 +25,7 @@ class FakeModel:
 
 
 def test_zero_shot_classification_filters_below_threshold(monkeypatch):
-    monkeypatch.setattr(identifier, "_candidate_probabilities", lambda image, tags: np.array([0.6, 0.2, 0.1, 0.1]))
+    monkeypatch.setattr(identifier, "rank_candidates_by_text", lambda image, tags: np.array([0.6, 0.2, 0.1, 0.1]))
 
     result = identifier.zero_shot_classification(FakeImage(), ["shirt", "pants", "jacket", "coat"], limit=3)
 
@@ -34,7 +34,7 @@ def test_zero_shot_classification_filters_below_threshold(monkeypatch):
 
 
 def test_zero_shot_classification_deduplicates_candidates(monkeypatch):
-    monkeypatch.setattr(identifier, "_candidate_probabilities", lambda image, tags: np.array([0.9, 0.9, 0.5, 0.5]))
+    monkeypatch.setattr(identifier, "rank_candidates_by_text", lambda image, tags: np.array([0.9, 0.9, 0.5, 0.5]))
 
     result = identifier.zero_shot_classification(FakeImage(), ["shirt", "shirt", "jacket", "jacket"], limit=4)
 

@@ -4,7 +4,7 @@ Aesthetic feedback carries a user phrase (e.g. ``"formal"``) instead of a clicke
 direction: the axis is the normalised FashionCLIP text embedding of the phrase, and each
 candidate is scored by ``w * dot(unit(clip_i), axis)`` — positive pushes the pool toward the
 phrase, with no dependency on the clicked item or the anchor. Standardisation and the
-flat-pool skip reuse ``trait_scoring._axis_z_scores``; the adjustment shares
+flat-pool skip reuse ``trait_scoring.axis_z_scores``; the adjustment shares
 ``MAX_TRAIT_ADJUSTMENT`` with the physical lanes.
 
 ``feedback_type`` is the on/off switch for the phrase, not a direction: ``MORE`` steers
@@ -19,8 +19,8 @@ from collections.abc import Sequence
 import numpy as np
 
 from dtos import RerankFeedback, SearchItem
-from service import traits
-from service.trait_scoring import _axis_z_scores
+from service.feedback import traits
+from service.feedback.trait_scoring import axis_z_scores
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ def get_aesthetic_axis(phrase: str) -> np.ndarray:
     with _axis_cache_guard:
         axis = _axis_cache.get(key)
     if axis is None:
-        from service.ml_backend import get_ml_backend
+        from service.ml.ml_backend.ml_backend import get_ml_backend
 
         vector = np.asarray(get_ml_backend().get_text_embeddings([phrase]), dtype=float).reshape(-1)
         norm = np.linalg.norm(vector)
@@ -99,7 +99,7 @@ def apply_aesthetic_modifiers(
     for fb in active:
         phrase = (fb.aesthetic or "").strip()
         axis = get_aesthetic_axis(phrase)
-        z_scores, missing, flat = _axis_z_scores(items, axis)
+        z_scores, missing, flat = axis_z_scores(items, axis)
         stats["missing_vectors"] += missing
         if flat:
             logger.warning(

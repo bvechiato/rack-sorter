@@ -296,25 +296,25 @@ def test_remove_upload_files_blocks_path_traversal_and_symlinks(isolated_db, tmp
     assert not valid.exists()
 
 
-def test_env_nonnegative_int_validation(monkeypatch):
+def test_env_number_validation(monkeypatch):
     monkeypatch.setenv("RS_TEST_NONNEG", "0")
-    assert config._env_nonnegative_int("RS_TEST_NONNEG", 14) == 0
+    assert config.env_number("RS_TEST_NONNEG", 14, minimum=0) == 0
 
     monkeypatch.setenv("RS_TEST_NONNEG", "7")
-    assert config._env_nonnegative_int("RS_TEST_NONNEG", 14) == 7
+    assert config.env_number("RS_TEST_NONNEG", 14, minimum=0) == 7
 
     monkeypatch.setenv("RS_TEST_NONNEG", "-1")
     with pytest.raises(ValueError, match=">= 0"):
-        config._env_nonnegative_int("RS_TEST_NONNEG", 14)
+        config.env_number("RS_TEST_NONNEG", 14, minimum=0)
 
     monkeypatch.setenv("RS_TEST_NONNEG", "abc")
     with pytest.raises(ValueError, match=">= 0"):
-        config._env_nonnegative_int("RS_TEST_NONNEG", 14)
+        config.env_number("RS_TEST_NONNEG", 14, minimum=0)
 
 
 def test_lifespan_runs_startup_prune_and_handles_errors_gracefully(isolated_db, monkeypatch):
     import main
-    from service import repository as service_repo
+    from service.session import repository as service_repo
 
     calls: list[int] = []
 

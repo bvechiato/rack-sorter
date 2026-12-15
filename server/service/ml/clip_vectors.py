@@ -8,7 +8,7 @@ import numpy as np
 
 from config import SAVE_UPLOAD_IMAGES
 from model.repository.user_uploads import get_clip_embedding_by_upload_id
-from service.ml_backend import get_ml_backend
+from service.ml.ml_backend.ml_backend import get_ml_backend
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +56,9 @@ def get_anchor_clip_embedding(upload_id: int):
         if not SAVE_UPLOAD_IMAGES:
             logger.warning("No stored anchor CLIP embedding for upload %d: %s", upload_id, e)
             return None
-        # Legacy dev rows created before the anchor vector was stored at upload time.
+        # Old dev rows predate stored anchor vectors; recompute only when images are kept.
         try:
-            from service.repository import get_upload_bytes_by_id
+            from service.session.repository import get_upload_bytes_by_id
 
             vector = np.asarray(get_ml_backend().embed_clip_anchor(get_upload_bytes_by_id(upload_id)), dtype=np.float32)
             if vector.shape != (CLIP_DIM,):
@@ -76,10 +76,7 @@ def get_anchor_clip_embedding(upload_id: int):
 
 
 def ensure_clip_embeddings(items, query_id: int):
-    """Lazily encode `clip_embedding` for candidates that predate the column.
-
-    Returns `(encoded, failed)`. Guarded by a per-query lock.
-    """
+    """Encode missing CLIP vectors for older candidates. Returns `(encoded, failed)`."""
     if all(getattr(item, "clip_embedding", None) is not None for item in items):
         return 0, 0
 

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, BackgroundTasks, Depends
 
 from api.limits import limit_light
-from service.ml_backend import request_speculative_warm, run_speculative_warm
+from service.ml.ml_backend.ml_backend import request_speculative_warm, run_speculative_warm
 
 router = APIRouter()
 

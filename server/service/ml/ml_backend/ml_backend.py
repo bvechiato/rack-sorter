@@ -1,9 +1,7 @@
 """Unified ML backend protocol and dispatch (`RS_ML_BACKEND=local|modal`).
 
-This module is the single dispatch point between `LocalMLBackend`
-(`service/local_ml_backend.py`) and `ModalMLBackend`
-(`service/modal_ml_backend.py`). Importing this module never loads `torch`
-or `transformers`.
+This module dispatches between `LocalMLBackend` and `ModalMLBackend`.
+Importing it never loads `torch` or `transformers`.
 """
 
 from __future__ import annotations
@@ -18,9 +16,9 @@ import numpy as np
 
 import config
 from dtos import SearchItem
-from service import ml_client
-from service.ml_backend.local_ml_backend import LocalMLBackend
-from service.ml_backend.modal_ml_backend import ModalMLBackend
+from service.ml import ml_client
+from service.ml.ml_backend.local_ml_backend import LocalMLBackend
+from service.ml.ml_backend.modal_ml_backend import ModalMLBackend
 
 logger = logging.getLogger(__name__)
 

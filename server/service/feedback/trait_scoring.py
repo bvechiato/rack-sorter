@@ -6,7 +6,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from dtos import RerankFeedback, SearchItem
-from service import traits
+from service.feedback import traits
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ def apply_trait_modifiers(
     stats["superseded"] = len(trait_feedback) - len(events)
     stats["events"] = len(events)
 
-    anchor_unit = _unit(anchor_clip)
+    anchor_unit = unit_vector(anchor_clip)
     if anchor_unit is None:
         logger.warning("Trait feedback ignored: anchor CLIP embedding unavailable")
         stats["skipped_missing_vector"] = len(trait_feedback)
@@ -60,20 +60,20 @@ def apply_trait_modifiers(
             logger.warning("Unknown feedback type '%s' ignored", fb.feedback_type)
             continue
 
-        clicked = _find_item(items, fb.item_url)
-        clicked_clip = _unit(clicked.clip_embedding) if clicked is not None else None
+        clicked = find_item(items, fb.item_url)
+        clicked_clip = unit_vector(clicked.clip_embedding) if clicked is not None else None
         if clicked_clip is None:
             logger.warning("Cross-sell trait event skipped: no CLIP vector for clicked item %s", fb.item_url)
             stats["skipped_missing_vector"] += 1
             continue
-        _assert_same_space(clicked_clip, axis, fb.item_url)
+        assert_same_space(clicked_clip, axis, fb.item_url)
 
         projection_delta = float(np.dot(clicked_clip - anchor_unit, axis))
 
         if key in z_cache:
             z_scores = z_cache[key]
         else:
-            z_scores, missing, flat = _axis_z_scores(items, axis)
+            z_scores, missing, flat = axis_z_scores(items, axis)
             z_cache[key] = z_scores
             stats["missing_vectors"] += missing
             if flat:
@@ -114,13 +114,13 @@ def apply_trait_modifiers(
     return stats
 
 
-def _axis_z_scores(items, axis):
+def axis_z_scores(items, axis):
     raw: dict[str, float] = {}
     for item in items:
-        vector = _unit(item.clip_embedding)
+        vector = unit_vector(item.clip_embedding)
         if vector is None:
             continue
-        _assert_same_space(vector, axis, item.url)
+        assert_same_space(vector, axis, item.url)
         raw[item.url] = float(np.dot(vector, axis))
 
     missing = len(items) - len(raw)
@@ -140,7 +140,8 @@ def _axis_z_scores(items, axis):
     return z_scores, missing, False
 
 
-def _assert_same_space(vector, axis, label):
+def assert_same_space(vector, axis, label):
+    """Reject a DINO vector accidentally supplied where a CLIP vector is required."""
     if vector.shape != axis.shape:
         raise ValueError(
             f"Trait vector dimension mismatch for {label}: candidate={vector.shape}, "
@@ -149,14 +150,14 @@ def _assert_same_space(vector, axis, label):
         )
 
 
-def _find_item(items, url):
+def find_item(items, url):
     for item in items:
         if item.url == url:
             return item
     return None
 
 
-def _unit(vector):
+def unit_vector(vector):
     if vector is None:
         return None
     array = np.asarray(vector, dtype=float).reshape(-1)

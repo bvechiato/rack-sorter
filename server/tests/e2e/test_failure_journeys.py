@@ -2,8 +2,8 @@
 
 import api.limits as limits
 import api.validation as validation
-import service.feedback_flow as feedback_flow
-import service.rank as rank
+import service.feedback.feedback_flow as feedback_flow
+import service.search.anchor as anchor
 from tests.e2e.flow_recorder import flow_title
 
 SUITE_TITLE = "Failures & recovery"
@@ -186,7 +186,7 @@ def test_analyze_ml_failure_returns_500_without_orphaned_session(client, db, fak
     def _boom(_contents):
         raise RuntimeError("DINO inference failed")
 
-    monkeypatch.setattr(rank, "process_and_normalise", _boom)
+    monkeypatch.setattr(anchor, "process_and_normalise", _boom)
 
     response = client.post("/analyze", files={"file": ("anchor.png", png_bytes("anchor"), "image/png")})
 
