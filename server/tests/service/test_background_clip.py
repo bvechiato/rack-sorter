@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from dtos import SearchItem
@@ -6,21 +7,17 @@ from service import background_clip as mod
 
 def test_backfill_stores_clip_vectors_for_every_downloaded_item(monkeypatch):
     items = [SearchItem(title=f"i{n}", url=f"u{n}", image_url=f"u{n}.jpg") for n in range(3)]
+    vec = [0.1] * 512
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: items)
-    monkeypatch.setattr(mod, "_download_images", lambda items: [(item, b"bytes") for item in items])
-
-    def fake_run_clip(successful, downloaded):
-        for item, _blob in downloaded:
-            item.clip_embedding = [0.1, 0.2]
-
-    monkeypatch.setattr(mod, "_run_clip", fake_run_clip)
+    fake_backend = SimpleNamespace(embed_clip_items=lambda to_embed: [vec for _ in to_embed])
+    monkeypatch.setattr(mod, "get_ml_backend", lambda: fake_backend)
     stored = MagicMock()
     monkeypatch.setattr(mod, "update_item_clip_embedding", stored)
 
     mod.backfill_clip_for_query(7)
 
     assert stored.call_count == 3
-    stored.assert_any_call("u0", [0.1, 0.2])
+    stored.assert_any_call("u0", vec)
 
 
 def test_backfill_skips_items_that_already_have_vectors(monkeypatch):
@@ -30,8 +27,12 @@ def test_backfill_skips_items_that_already_have_vectors(monkeypatch):
     ]
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: items)
     seen = []
-    monkeypatch.setattr(mod, "_download_images", lambda to_fetch: seen.append(list(to_fetch)) or [])
-    monkeypatch.setattr(mod, "_run_clip", lambda successful, batch: None)
+
+    def fake_embed(to_embed):
+        seen.append(list(to_embed))
+        return [None for _ in to_embed]
+
+    monkeypatch.setattr(mod, "get_ml_backend", lambda: SimpleNamespace(embed_clip_items=fake_embed))
 
     mod.backfill_clip_for_query(7)
 

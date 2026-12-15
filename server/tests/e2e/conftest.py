@@ -221,7 +221,7 @@ class _FakeDINOModel:
 
 
 class _FakeCLIPProcessor:
-    def __call__(self, images=None, text=None, return_tensors=None, padding=None):
+    def __call__(self, images=None, text=None, return_tensors=None, padding=None, truncation=None):
         if images is not None:
             if not isinstance(images, (list, tuple)):
                 images = [images]

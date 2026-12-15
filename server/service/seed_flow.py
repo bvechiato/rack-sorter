@@ -8,8 +8,8 @@ import logging
 
 from dtos import SearchItem
 from model.repository.user_uploads import get_search_by_image_id, set_search_by_image_id
+from service.ml_backend import process_and_rank_pool
 from service.native_search import fetch_image_search_page, upload_query_image
-from service.rank import process_and_rank_pool
 from service.scraper import build_query_params, scrape_vinted_pool
 from service.seed_mode import get_seed_mode
 from service.timing import timed

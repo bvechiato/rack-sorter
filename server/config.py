@@ -55,6 +55,17 @@ def _env_nonnegative_float(name: str, default: float) -> float:
     return value
 
 
+def _env_positive_float(name: str, default: float) -> float:
+    raw = os.getenv(name, str(default)).strip() or str(default)
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number > 0, got {raw!r}") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be a number > 0, got {value}")
+    return value
+
+
 DINO_BATCH_SIZE = _env_positive_int("RS_DINO_BATCH_SIZE", 16)
 # Minimum gap between outbound Vinted API/scrape calls, across all users and endpoints.
 # 0 disables the spacer (tests set this). Image-CDN downloads are not gated.
@@ -85,3 +96,11 @@ SAVE_UPLOAD_IMAGES = os.getenv("RS_SAVE_UPLOAD_IMAGES", "0").lower() in ("1", "t
 # Delete expired SQLite rows on startup to bound disk usage on a single machine (#73).
 # 0 disables pruning.
 RETENTION_DAYS = _env_nonnegative_int("RS_RETENTION_DAYS", 14)
+
+# ML inference backend: "local" (default, in-process) or "modal" (remote serverless GPU).
+ML_BACKEND = os.getenv("RS_ML_BACKEND", "local").strip().lower() or "local"
+MODAL_URL = os.getenv("RS_MODAL_URL", "").strip().rstrip("/")
+MODAL_TOKEN = os.getenv("RS_MODAL_TOKEN", "").strip()
+MODAL_TIMEOUT_SECONDS = _env_positive_float("RS_MODAL_TIMEOUT_SECONDS", 60.0)
+# Minimum gap between speculative POST /warm pings to Modal (3 min < 4 min scaledown_window).
+WARM_COOLDOWN_SECONDS = _env_nonnegative_float("RS_WARM_COOLDOWN_SECONDS", 180.0)

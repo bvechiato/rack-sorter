@@ -1,6 +1,8 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      target: ${RS_DOCKER_TARGET:-runtime}
     # Bound to localhost: use a Cloudflare Tunnel or a reverse proxy for public access.
     # Override with RS_HOST / RS_PORT if port 8000 is already in use locally.
     ports:
@@ -24,6 +26,12 @@ services:
       RS_LIMIT_HEAVY_GLOBAL_PER_MIN: ${RS_LIMIT_HEAVY_GLOBAL_PER_MIN:-3}
       RS_LIMIT_LIGHT_GLOBAL_PER_MIN: ${RS_LIMIT_LIGHT_GLOBAL_PER_MIN:-60}
       RS_TRUST_PROXY_HEADERS: ${RS_TRUST_PROXY_HEADERS:-0}
+      # ML inference backend: "local" (default) or "modal" (remote serverless GPU)
+      RS_ML_BACKEND: ${RS_ML_BACKEND:-local}
+      RS_MODAL_URL: ${RS_MODAL_URL:-}
+      RS_MODAL_TOKEN: ${RS_MODAL_TOKEN:-}
+      RS_MODAL_TIMEOUT_SECONDS: ${RS_MODAL_TIMEOUT_SECONDS:-60}
+      RS_WARM_COOLDOWN_SECONDS: ${RS_WARM_COOLDOWN_SECONDS:-180}
       # DINOv2 inference; default int8 ONNX Runtime, `torch` override; artifact auto-created on first start
       RS_DINO_BACKEND: ${RS_DINO_BACKEND:-onnx}
       RS_DINO_ONNX_PATH: ${RS_DINO_ONNX_PATH:-/app/data/dinov2-base.int8.onnx}

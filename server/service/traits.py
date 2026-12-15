@@ -58,14 +58,14 @@ def get_trait_axes() -> dict[str, np.ndarray]:
     if _axes:
         return _axes
 
-    from service.identifier import get_text_embeddings
+    from service.ml_backend import get_ml_backend
 
     prompts = []
     for key in TRAIT_KEYS:
         positive, negative = TRAIT_PROMPTS[key]
         prompts.extend([positive, negative])
 
-    embeddings = get_text_embeddings(prompts)
+    embeddings = get_ml_backend().get_text_embeddings(prompts)
 
     for index, key in enumerate(TRAIT_KEYS):
         positive = embeddings[index * 2]

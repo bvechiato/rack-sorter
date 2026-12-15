@@ -62,17 +62,19 @@ async def lifespan(app: FastAPI):
         # Best-effort: a failed download must not stop the app from serving /health.
         # The lazy getters will retry when a request actually needs the model.
         try:
-            from service.identifier import get_clip_model, get_concept_embeddings
-            from service.rank import warm_dino
+            from service.ml_backend import get_ml_backend
 
-            warm_dino()
-            get_clip_model()
-            get_concept_embeddings()
+            get_ml_backend().warm()
             logger.info("Models warmed; ready to serve")
         except Exception:
             logger.exception("Model warming failed; models will load lazily on first use")
 
-    yield
+    try:
+        yield
+    finally:
+        from service.ml_client import close_http_client
+
+        close_http_client()
 
 
 app = FastAPI(title="RackSorter Unified Engine", lifespan=lifespan)
