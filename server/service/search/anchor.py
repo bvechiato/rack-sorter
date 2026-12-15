@@ -21,9 +21,9 @@ def load_anchor_array(upload_id: int) -> np.ndarray:
         if not SAVE_UPLOAD_IMAGES:
             raise
         vector = process_and_normalise(get_upload_bytes_by_id(upload_id))
-        insert_embedding_for_upload(upload_id, vector.squeeze().numpy().tolist())
+        insert_embedding_for_upload(upload_id, np.asarray(vector).squeeze().tolist())
         anchor_features = vector
-    arr = anchor_features.numpy() if hasattr(anchor_features, "numpy") else np.asarray(anchor_features, dtype=float)
+    arr = np.asarray(anchor_features, dtype=float)
     return arr.reshape(1, -1)
 
 

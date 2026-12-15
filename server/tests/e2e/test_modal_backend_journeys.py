@@ -127,9 +127,7 @@ def modal_stub(monkeypatch):
     monkeypatch.setattr(identifier, "_concept_embeddings", None)
     # Prove local ML models and local candidate image downloads are never touched in modal mode.
     monkeypatch.setattr(dino_backend, "get_dino_model", lambda: pytest.fail("local DINO must not load in modal mode"))
-    monkeypatch.setattr(
-        dino_backend, "get_dino_session", lambda: pytest.fail("local ONNX must not load in modal mode")
-    )
+    monkeypatch.setattr(dino_backend, "get_dino_session", lambda: pytest.fail("local ONNX must not load in modal mode"))
     monkeypatch.setattr(identifier, "get_clip_model", lambda: pytest.fail("local CLIP must not load in modal mode"))
     try:
         yield stub

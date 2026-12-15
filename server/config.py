@@ -1,6 +1,7 @@
 """Configuration. Environment variables allow containers to mount persistent volumes."""
 
 import os
+from typing import overload
 
 DB_PATH = os.getenv("RS_DB_PATH", "search_eval.db")
 UPLOADS_PATH = os.getenv("RS_UPLOADS_PATH", "service/static/uploads")
@@ -13,9 +14,15 @@ DINO_ONNX_PROVIDERS = os.getenv("RS_DINO_ONNX_PROVIDERS", "CPUExecutionProvider"
 DINO_ORT_INTRA_OP_THREADS = int(os.getenv("RS_DINO_ORT_INTRA_OP_THREADS", "0"))  # 0 = ORT default
 
 
-def env_number(
-    name: str, default: int | float, *, minimum: int | float, inclusive: bool = True
-) -> int | float:
+@overload
+def env_number(name: str, default: int, *, minimum: int, inclusive: bool = True) -> int: ...
+
+
+@overload
+def env_number(name: str, default: float, *, minimum: float, inclusive: bool = True) -> float: ...
+
+
+def env_number(name: str, default: int | float, *, minimum: int | float, inclusive: bool = True) -> int | float:
     """Read an env var as a number bounded by `minimum`, or fail loudly."""
     raw = os.getenv(name, str(default)).strip() or str(default)
     kind = "integer" if isinstance(default, int) else "number"

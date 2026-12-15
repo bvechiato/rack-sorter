@@ -37,7 +37,7 @@ class LocalMLBackend:
     def embed_dino_anchor(self, image_bytes: bytes) -> list[float]:
         from service.search.anchor import process_and_normalise
 
-        return process_and_normalise(image_bytes).squeeze().numpy().tolist()
+        return np.asarray(process_and_normalise(image_bytes)).squeeze().tolist()
 
     def embed_clip_anchor(self, image_bytes: bytes) -> list[float]:
         from service.ml import identifier
