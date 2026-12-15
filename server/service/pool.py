@@ -69,21 +69,6 @@ def _consume_first_fetch_skip(query_id: int, query_params: str | None) -> bool:
     return True
 
 
-def should_skip_first_fetch(query_id: int) -> bool:
-    """Consume the one free rerank for a native query; keyword queries never skip.
-
-    The client still resets its cadence counter for that tap, so the next third tap
-    fetches page 2 as usual.
-    """
-    with _query_lock(query_id, blocking=True):
-        try:
-            query = get_query_by_id(query_id)
-        except ValueError:
-            # A feedback event can arrive before the query write lands (F2).
-            return False
-        return _consume_first_fetch_skip(query_id, query.query_params)
-
-
 def fetch_more_for_query(query_id: int, *, respect_first_skip: bool = False) -> FetchMoreResult:
     """Fetch and persist one more catalogue page.
 

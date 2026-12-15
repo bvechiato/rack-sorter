@@ -7,8 +7,8 @@ function gate() {
   return { promise, release };
 }
 
-test.describe('Step 7: async & timing (no fixed sleeps; no races)', () => {
-  test('analyzing in-progress; single-flight; disabled; then settles', async ({ page, mockApi }) => {
+test.describe('Async & races', () => {
+  test('Show analyzing state and prevent duplicate actions until ready', async ({ page, mockApi }) => {
     await page.goto('/');
     const g = gate();
     await mockApi.override('analyze', async route => {
@@ -28,7 +28,7 @@ test.describe('Step 7: async & timing (no fixed sleeps; no races)', () => {
     await expect(page.getByText(/Analyzing image/)).toHaveCount(0);
   });
 
-  test('loading screen while scraping; results when ready', async ({ page }) => {
+  test('Transition from loading screen to results grid once ready', async ({ page }) => {
     await page.goto('/');
     const g = gate();
     await page.route('**/search_keyword', async route => {
@@ -44,7 +44,7 @@ test.describe('Step 7: async & timing (no fixed sleeps; no races)', () => {
     await expect(page.locator('.results-topbar', { hasText: 'No results' })).toBeVisible();
   });
 
-  test('reranking busy; cards disabled; settles', async ({ page, mockApi }) => {
+  test('Disable item cards while reranking until results settle', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     const g = gate();
     await mockApi.override('rerankBatch', async route => {
@@ -59,7 +59,7 @@ test.describe('Step 7: async & timing (no fixed sleeps; no races)', () => {
     expect(mockApi.requestsTo('rerankBatch').length).toBeGreaterThanOrEqual(1);
   });
 
-  test('late upload does not overwrite keyword session / no race', async ({ page, mockApi }) => {
+  test('Ignore late photo analysis if user already started keyword search', async ({ page, mockApi }) => {
     await page.goto('/');
     // keyword-only search; no upload. Late /analyze (if any) must not clobber keyword.
     await page.locator('.keyword-wrapper input').fill('striped');

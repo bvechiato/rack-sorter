@@ -164,15 +164,18 @@ def test_concurrent_should_skip_first_fetch_skips_only_once(monkeypatch):
         lambda query_id, cursor, skipped: state.__setitem__(query_id, (cursor, bool(skipped))),
     )
 
+    monkeypatch.setattr(
+        pool, "fetch_image_search_page", lambda params: pytest.fail("concurrent first fetch must not scrape")
+    )
     barrier = threading.Barrier(4)
-    results: list[bool] = []
+    results: list[object] = []
     results_lock = threading.Lock()
 
     def worker():
         barrier.wait()
-        skipped = pool.should_skip_first_fetch(7)
+        res = pool.fetch_more_for_query(7, respect_first_skip=True)
         with results_lock:
-            results.append(skipped)
+            results.append(res)
 
     threads = [threading.Thread(target=worker) for _ in range(4)]
     for t in threads:
@@ -180,8 +183,9 @@ def test_concurrent_should_skip_first_fetch_skips_only_once(monkeypatch):
     for t in threads:
         t.join()
 
-    assert results.count(True) == 1
-    assert results.count(False) == 3
+    assert len(results) == 4
+    assert all(r.added == 0 and r.exhausted is False for r in results)
+    assert state[7] == (1, True)
 
 
 def test_pool_locks_are_refcounted_and_cleaned_up():

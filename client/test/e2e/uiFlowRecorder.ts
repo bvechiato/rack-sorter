@@ -83,7 +83,7 @@ export function attachUiFlowRecorder(
           await page.waitForTimeout(60);
         }
         if (page.isClosed()) return;
-        const buf = await page.screenshot({ type: 'jpeg', quality: 55 });
+        const buf = await page.screenshot({ type: 'jpeg', quality: 55, animations: 'disabled', timeout: 5000 });
         const digest = crypto.createHash('sha256').update(buf).digest('hex');
         // Skip pixel-identical consecutive frames (e.g. final state matching previous capture).
         if (digest === lastHash && frames.length > 0) return;
@@ -129,6 +129,11 @@ export function attachUiFlowRecorder(
       await queue;
       captureFrame('Final state', true);
       await queue;
+      if (frames.length === 0 && !page.isClosed()) {
+        await page.waitForTimeout(50);
+        captureFrame('Final state', true);
+        await queue;
+      }
       const meta: UiFlowMeta = { frames, apiCalls };
       await testInfo.attach('ui-flow-meta', {
         body: Buffer.from(JSON.stringify(meta)),

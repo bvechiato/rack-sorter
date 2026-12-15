@@ -1,14 +1,14 @@
 import { test, expect } from './fixtures';
 import { pickAnchorImage } from './upload';
 
-test.describe('Step 6: keyword hiding + suggestions', () => {
-  test('keyword-only keeps field; keyword field visible', async ({ page }) => {
+test.describe('Keyword search', () => {
+  test('Show keyword input when searching without a photo', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.keyword-wrapper input')).toBeVisible();
     await expect(page.locator('label', { hasText: /keyword/i })).toBeVisible();
   });
 
-  test('keyword hidden once image set + keyword present; keyword still sent', async ({ page, mockApi }) => {
+  test('Hide keyword input once photo is analyzed (still sent for fallback)', async ({ page, mockApi }) => {
     await page.goto('/');
     await pickAnchorImage(page); // canned archetype "striped tee" -> keyword auto-filled
     await expect(page.locator('.keyword-wrapper')).toHaveCount(0);
@@ -20,7 +20,7 @@ test.describe('Step 6: keyword hiding + suggestions', () => {
     expect(body.keyword).toBe('striped tee'); // keyword still sent in image mode
   });
 
-  test('suggestions: "Keyword if image search fails"; chips selectable; stay visible; duplicates removed', async ({ page, mockApi }) => {
+  test('Select fallback keyword suggestion chips without duplicates', async ({ page, mockApi }) => {
     await page.goto('/');
     // inject duplicate classified_tags; app de-duplicates (suggestedKeywords = unique set)
     await mockApi.override('analyze', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({

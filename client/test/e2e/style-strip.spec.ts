@@ -1,8 +1,8 @@
 import { test, expect } from './fixtures';
 import { keywordSearch } from './flow';
 
-test.describe('Step 6: style strip', () => {
-  test('type phrase + Enter; immediate rerank; active token; not undoable', async ({ page, mockApi }) => {
+test.describe('Style strip', () => {
+  test('Type a custom style phrase to immediately rerank results', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     const input = page.locator('.style-input');
     await input.fill('minimalist');
@@ -15,7 +15,7 @@ test.describe('Step 6: style strip', () => {
     await expect(page.locator('.style-tokens').getByText('minimalist')).toBeVisible();
   });
 
-  test('presets; aesthetic not undoable; remove token untoggles', async ({ page, mockApi }) => {
+  test('Apply suggested style presets and remove active style pills', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     // preset
     await page.getByRole('button', { name: 'less formal' }).click();

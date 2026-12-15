@@ -6,8 +6,8 @@ import { pickAnchorImage } from './upload';
 // Step 7: mobile viewport + touch (real app; only HTTP mocked).
 test.use({ ...devices['Pixel 5'] });
 
-test.describe('Step 7: mobile viewport + touch', () => {
-  test('small viewport; reference-row wraps; filters; upload; keyword', async ({ page }) => {
+test.describe('Mobile viewport', () => {
+  test('Wrap reference photo, suggestions, and filters cleanly on mobile', async ({ page }) => {
     await page.goto('/');
     const vp = page.viewportSize();
     expect(vp?.width ?? 0).toBeLessThanOrEqual(420);
@@ -17,7 +17,7 @@ test.describe('Step 7: mobile viewport + touch', () => {
     await expect(page.locator('.keyword-wrapper input')).toBeVisible();
   });
 
-  test('touch search; results; open card sheet; rate; status reachable', async ({ page, mockApi }) => {
+  test('Search, open item sheet, and rate items on mobile touch screen', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await expect(page.locator('.product-card').first()).toBeVisible();
     await openFirstCard(page);
@@ -27,7 +27,7 @@ test.describe('Step 7: mobile viewport + touch', () => {
     await expect(page.locator('.results-bottom')).toBeVisible();
   });
 
-  test('mobile upload + lightbox', async ({ page }) => {
+  test('Upload reference photo and open lightbox on mobile viewport', async ({ page }) => {
     await page.goto('/');
     await pickAnchorImage(page);
     await expect(page.locator('.upload-image-set .image-forward')).toBeVisible();

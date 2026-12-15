@@ -2,8 +2,8 @@ import { test, expect } from './fixtures';
 import { pickAnchorImage } from './upload';
 import { keywordSearch } from './flow';
 
-test.describe('Step 7: keyboard / focus / a11y (real browser)', () => {
-  test('keyboard search: type keyword, Tab to Search Vinted, Enter submits', async ({ page, mockApi }) => {
+test.describe('Keyboard & a11y', () => {
+  test('Complete a keyword search using keyboard only', async ({ page, mockApi }) => {
     await page.goto('/');
     const kw = page.locator('.keyword-wrapper input');
     await kw.focus();
@@ -16,7 +16,7 @@ test.describe('Step 7: keyboard / focus / a11y (real browser)', () => {
     expect(mockApi.requestsTo('searchKeyword').length).toBe(1);
   });
 
-  test('anchor lightbox keyboard: Enter opens; close focused; Esc closes; focus restored', async ({ page }) => {
+  test('Open and close reference photo lightbox using keyboard only', async ({ page }) => {
     await page.goto('/');
     await pickAnchorImage(page);
     const trigger = page.locator('.upload-image-set .image-forward');
@@ -32,7 +32,7 @@ test.describe('Step 7: keyboard / focus / a11y (real browser)', () => {
     await expect(trigger).toBeFocused();
   });
 
-  test('trait sheet keyboard: focus in; Esc closes; focus returned; aria-pressed + aria-expanded', async ({ page }) => {
+  test('Operate item trait sheet dialog using keyboard only', async ({ page }) => {
     await keywordSearch(page, 'striped');
     const trigger = page.locator('.product-card').first();
     await trigger.focus();
@@ -59,7 +59,7 @@ test.describe('Step 7: keyboard / focus / a11y (real browser)', () => {
     await expect(trigger).toBeFocused();
   });
 
-  test('real buttons: conditions/sizes/colours aria-pressed; disabled semantics', async ({ page }) => {
+  test('Expose filter chips as accessible toggle buttons', async ({ page }) => {
     await page.goto('/');
     const cond = page.getByRole('button', { name: 'Good', exact: true });
     await expect(cond).toHaveAttribute('aria-pressed', 'false');
@@ -77,7 +77,7 @@ test.describe('Step 7: keyboard / focus / a11y (real browser)', () => {
     await expect(page.getByRole('button', { name: /Undo/ })).toBeDisabled();
   });
 
-  test('error toast role=alert + Dismiss; aria-live status', async ({ page, mockApi }) => {
+  test('Announce error toasts and status updates to screen readers', async ({ page, mockApi }) => {
     await mockApi.fail('searchKeyword', 502, { detail: 'Upstream 502' });
     await page.goto('/');
     await page.locator('.keyword-wrapper input').fill('striped');
@@ -88,7 +88,7 @@ test.describe('Step 7: keyboard / focus / a11y (real browser)', () => {
     await expect(toast).toHaveCount(0);
   });
 
-  test('keyword suggestion chips are real buttons (keyboard + aria-pressed)', async ({ page }) => {
+  test('Navigate and toggle keyword suggestion chips via keyboard', async ({ page }) => {
     await page.goto('/');
     await pickAnchorImage(page);
     const chip = page.locator('.keyword-chip').first();
@@ -100,12 +100,12 @@ test.describe('Step 7: keyboard / focus / a11y (real browser)', () => {
     await expect(chip).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('keyword input has an explicit accessible name', async ({ page }) => {
+  test('Provide accessible label for keyword input field', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByLabel(/keyword|reference image/i).first()).toBeVisible();
   });
 
-  test('focus trap: Tab stays inside lightbox; Shift+Tab wraps', async ({ page }) => {
+  test('Trap Tab and Shift+Tab keyboard focus inside photo lightbox', async ({ page }) => {
     await page.goto('/');
     await pickAnchorImage(page);
     await page.locator('.upload-image-set .image-forward').click();

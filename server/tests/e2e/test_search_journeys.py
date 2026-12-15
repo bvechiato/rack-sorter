@@ -1,6 +1,10 @@
 """E2E: initial search journeys (native, keyword fallback, keyword-only, guards)."""
 
 from api.tokens import hash_token
+from tests.e2e.flow_recorder import flow_title
+
+SUITE_TITLE = "Initial search"
+SETUP_PATHS = {"/analyze"}
 
 KEYWORD_FIELDS = {
     "keyword": "blue dress",
@@ -24,6 +28,7 @@ def _fetch_initial(client, token, **overrides):
     return client.post("/fetch_initial", json=body, headers={"X-Session-Token": token})
 
 
+@flow_title("Image search ranks by Vinted similarity and saves pool")
 def test_fetch_initial_native_orders_by_vinted_score_and_persists_the_full_pool(client, db, vinted, fake_ml, png_bytes):
     token = _analyze(client, png_bytes)
 
@@ -51,6 +56,7 @@ def test_fetch_initial_native_orders_by_vinted_score_and_persists_the_full_pool(
     assert "search_text" not in vinted.catalog_queries[0]
 
 
+@flow_title("Fall back to keyword search when Vinted image search fails")
 def test_fetch_initial_falls_back_to_keyword_when_native_fails(client, db, vinted, fake_ml, png_bytes):
     token = _analyze(client, png_bytes)
     vinted.native_status = 500
@@ -66,6 +72,7 @@ def test_fetch_initial_falls_back_to_keyword_when_native_fails(client, db, vinte
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 5
 
 
+@flow_title("Keyword-only search creates session and saves pool")
 def test_search_keyword_mints_a_token_without_an_upload(client, db, vinted, fake_ml):
     response = client.post("/search_keyword", json=KEYWORD_FIELDS)
 
@@ -80,6 +87,7 @@ def test_search_keyword_mints_a_token_without_an_upload(client, db, vinted, fake
     assert vinted.catalog_queries[0].get("search_text") == ["blue dress"]  # parse_qs decodes '+'
 
 
+@flow_title("Use keyword scraper when keyword seed mode is enabled")
 def test_fetch_initial_uses_the_keyword_scraper_in_keyword_seed_mode(
     client, db, vinted, fake_ml, png_bytes, monkeypatch
 ):
@@ -93,6 +101,7 @@ def test_fetch_initial_uses_the_keyword_scraper_in_keyword_seed_mode(
     assert len(db("SELECT url FROM search_items")) == 5
 
 
+@flow_title("Return 502 error when Vinted keyword catalog blocks request")
 def test_keyword_catalog_non_200_returns_502(client, vinted, fake_ml):
     vinted.keyword_status = 502
 
@@ -102,6 +111,7 @@ def test_keyword_catalog_non_200_returns_502(client, vinted, fake_ml):
     assert "protection wall" in response.json()["detail"]
 
 
+@flow_title("Reject requests with missing or unknown session token (401)")
 def test_session_endpoints_reject_a_missing_or_unknown_token(client):
     missing = client.post("/fetch_initial", json=KEYWORD_FIELDS)
     unknown = client.post("/fetch_initial", json=KEYWORD_FIELDS, headers={"X-Session-Token": "rs_unknown"})
@@ -112,6 +122,7 @@ def test_session_endpoints_reject_a_missing_or_unknown_token(client):
     assert "invalid or revoked" in unknown.json()["detail"]
 
 
+@flow_title("Reject image search on a keyword-only session (401)")
 def test_fetch_initial_rejects_a_session_without_an_upload(client, vinted, fake_ml):
     """A keyword session has no upload, so the image-only endpoint rejects it."""
     token = client.post("/search_keyword", json=KEYWORD_FIELDS).json()["token"]
@@ -122,6 +133,7 @@ def test_fetch_initial_rejects_a_session_without_an_upload(client, vinted, fake_
     assert "no upload" in response.json()["detail"]
 
 
+@flow_title("Return 404 when session points to a missing query")
 def test_stale_query_returns_404(client, db, vinted, fake_ml, monkeypatch):
     monkeypatch.setenv("RS_SEED_MODE", "keyword")
     token = client.post("/search_keyword", json=KEYWORD_FIELDS).json()["token"]
@@ -133,6 +145,7 @@ def test_stale_query_returns_404(client, db, vinted, fake_ml, monkeypatch):
     assert "No query found" in response.json()["detail"]
 
 
+@flow_title("Reject image search with missing required fields (422)")
 def test_fetch_initial_validates_required_fields(client):
     response = client.post("/fetch_initial", json={})
 

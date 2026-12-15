@@ -4,6 +4,9 @@ import api.limits as limits
 import api.validation as validation
 import service.feedback_flow as feedback_flow
 import service.rank as rank
+from tests.e2e.flow_recorder import flow_title
+
+SUITE_TITLE = "Failures & recovery"
 
 KEYWORD_FIELDS = {
     "keyword": "blue dress",
@@ -41,6 +44,7 @@ def _rerank_batch(client, token, feedback):
     return client.post("/rerank_batch", json={"feedback": feedback}, headers={"X-Session-Token": token})
 
 
+@flow_title("Skip failed or corrupt thumbnails during image search")
 def test_fetch_initial_skips_failed_and_corrupt_cdn_images(client, db, vinted, image_cdn, png_bytes):
     """Partial CDN failures (HTTP 500, corrupt bytes, timeout) drop only bad items."""
     token = _analyze(client, png_bytes)
@@ -58,6 +62,7 @@ def test_fetch_initial_skips_failed_and_corrupt_cdn_images(client, db, vinted, i
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 2
 
 
+@flow_title("Return empty results when all image-search thumbnails fail")
 def test_fetch_initial_survives_total_cdn_failure(client, db, vinted, image_cdn, png_bytes):
     """When every candidate thumbnail is corrupt or unreachable, /fetch_initial returns 200 with an empty pool."""
     token = _analyze(client, png_bytes)
@@ -70,6 +75,7 @@ def test_fetch_initial_survives_total_cdn_failure(client, db, vinted, image_cdn,
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 0
 
 
+@flow_title("Handle partial and total thumbnail failures during keyword search")
 def test_search_keyword_skips_failed_cdn_images_and_survives_total_cdn_failure(client, db, vinted, image_cdn):
     """Keyword search skips partial CDN failures and returns an empty pool on total CDN failure."""
     image_cdn.url_modes = {
@@ -95,6 +101,7 @@ def test_search_keyword_skips_failed_cdn_images_and_survives_total_cdn_failure(c
     assert db("SELECT COUNT(*) FROM search_items WHERE query_id = 2")[0][0] == 0
 
 
+@flow_title("Skip failed or corrupt thumbnails when loading more results")
 def test_fetch_more_skips_failed_cdn_images(client, db, vinted, image_cdn):
     """/fetch_more keeps valid page-2 items when some thumbnails fail or return corrupt bytes."""
     initial = _search_keyword(client)
@@ -115,6 +122,7 @@ def test_fetch_more_skips_failed_cdn_images(client, db, vinted, image_cdn):
     assert db("SELECT COUNT(*) FROM search_items")[0][0] == 7
 
 
+@flow_title("Return 502 when both image search and keyword fallback fail")
 def test_fetch_initial_returns_502_when_native_and_keyword_fallback_both_fail(client, db, vinted, fake_ml, png_bytes):
     """If native image search returns 500 and the keyword fallback returns 502, the client gets 502."""
     token = _analyze(client, png_bytes)
@@ -128,6 +136,7 @@ def test_fetch_initial_returns_502_when_native_and_keyword_fallback_both_fail(cl
     assert db("SELECT COUNT(*) FROM queries")[0][0] == 0
 
 
+@flow_title("Reject photo upload exceeding maximum size (413)")
 def test_analyze_rejects_oversized_upload(client, db, monkeypatch):
     """Uploads exceeding MAX_UPLOAD_BYTES are rejected with 413 before ML or DB writes."""
     monkeypatch.setattr(validation, "MAX_UPLOAD_BYTES", 1024)
@@ -143,6 +152,7 @@ def test_analyze_rejects_oversized_upload(client, db, monkeypatch):
     assert db("SELECT COUNT(*) FROM user_uploads")[0][0] == 0
 
 
+@flow_title("Reject unsupported non-image upload type (415)")
 def test_analyze_rejects_wrong_content_type(client, db):
     """Non-image uploads are rejected with 415."""
     response = client.post(
@@ -155,6 +165,7 @@ def test_analyze_rejects_wrong_content_type(client, db):
     assert db("SELECT COUNT(*) FROM sessions")[0][0] == 0
 
 
+@flow_title("Reject empty or corrupt image uploads (422)")
 def test_analyze_rejects_empty_and_corrupt_images(client, db):
     """Empty files and corrupt image bytes are rejected with 422."""
     empty = client.post("/analyze", files={"file": ("empty.png", b"", "image/png")})
@@ -168,6 +179,7 @@ def test_analyze_rejects_empty_and_corrupt_images(client, db):
     assert db("SELECT COUNT(*) FROM user_uploads")[0][0] == 0
 
 
+@flow_title("Return 500 on analysis failure without creating an orphaned session")
 def test_analyze_ml_failure_returns_500_without_orphaned_session(client, db, fake_ml, png_bytes, monkeypatch):
     """An ML crash during /analyze returns 500 and creates no orphaned session or upload row."""
 
@@ -184,6 +196,7 @@ def test_analyze_ml_failure_returns_500_without_orphaned_session(client, db, fak
     assert db("SELECT COUNT(*) FROM user_uploads")[0][0] == 0
 
 
+@flow_title("Reject empty batch feedback or unknown trait concept (422)")
 def test_rerank_batch_rejects_empty_feedback_and_invalid_concept(client, db, vinted, fake_ml):
     """/rerank_batch rejects an empty feedback list and unknown trait concepts with 422."""
     initial = _search_keyword(client)
@@ -203,6 +216,7 @@ def test_rerank_batch_rejects_empty_feedback_and_invalid_concept(client, db, vin
     assert db("SELECT COUNT(*) FROM rerank_feedback")[0][0] == 0
 
 
+@flow_title("Reject reranking before an initial search has run (401)")
 def test_rerank_batch_rejects_session_without_query(client, vinted, fake_ml, png_bytes):
     """A session with an upload but no search query yet is rejected with 401."""
     token = _analyze(client, png_bytes)
@@ -217,6 +231,7 @@ def test_rerank_batch_rejects_session_without_query(client, vinted, fake_ml, png
     assert "no search query" in response.json()["detail"]
 
 
+@flow_title("Keep ratings clean if reranking crashes so the next rating succeeds")
 def test_rerank_batch_failure_leaves_no_poison_pill_feedback(client, db, vinted, fake_ml, monkeypatch):
     """A failed /rerank_batch commits zero feedback rows so the next valid rerank succeeds."""
     initial = _search_keyword(client)
@@ -248,6 +263,7 @@ def test_rerank_batch_failure_leaves_no_poison_pill_feedback(client, db, vinted,
     assert db("SELECT COUNT(*) FROM rerank_feedback")[0][0] == 1
 
 
+@flow_title("Fail soft when next page errors and retry the same page on recovery")
 def test_fetch_more_upstream_failure_is_fail_soft_and_preserves_page_cursor(client, db, vinted, fake_ml):
     """A 500 on page 2 returns fail-soft 200 without advancing page_cursor, so retry fetches page 2."""
     initial = _search_keyword(client)
@@ -273,6 +289,7 @@ def test_fetch_more_upstream_failure_is_fail_soft_and_preserves_page_cursor(clie
     assert pages == [["2"], ["2"]]
 
 
+@flow_title("Enforce search rate limit with 429 and Retry-After header")
 def test_search_rate_limit_returns_429_with_retry_after(client, vinted, fake_ml, monkeypatch):
     """Exceeding the search rate limit returns 429 with a Retry-After header."""
     monkeypatch.setitem(limits.IP_LIMITS, "search", 2)
@@ -289,6 +306,7 @@ def test_search_rate_limit_returns_429_with_retry_after(client, vinted, fake_ml,
     assert "Too many requests" in limited.json()["detail"]
 
 
+@flow_title("Reject invalid tokens without spending the global search quota")
 def test_invalid_tokens_do_not_consume_global_heavy_rate_limit(client, vinted, fake_ml, monkeypatch):
     """Unauthenticated /fetch_initial and /fetch_more return 401 without spending the heavy global bucket."""
     monkeypatch.setitem(limits.GLOBAL_LIMITS, "heavy", 1)
@@ -311,6 +329,7 @@ def test_invalid_tokens_do_not_consume_global_heavy_rate_limit(client, vinted, f
     assert "Retry-After" in limited.headers
 
 
+@flow_title("Handle trait profile (404) and rerank (empty pool) after 0-item search")
 def test_empty_pool_trait_profile_returns_404_and_rerank_batch_returns_empty_pool(client, vinted, fake_ml):
     """After a 0-item search, /trait-profile returns 404 and /rerank_batch returns 200 with an empty pool."""
     vinted.per_page = 0
@@ -333,6 +352,7 @@ def test_empty_pool_trait_profile_returns_404_and_rerank_batch_returns_empty_poo
     assert reranked.json() == {"pool": [], "token": token}
 
 
+@flow_title("Preserve special characters in keywords across search and pagination")
 def test_special_character_keyword_survives_search_and_fetch_more(client, vinted, fake_ml):
     """Keywords with &, #, and % stay intact across /search_keyword and /fetch_more."""
     keyword = "H&M #vintage 100% linen"

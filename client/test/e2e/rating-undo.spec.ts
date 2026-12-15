@@ -1,8 +1,8 @@
 import { test, expect } from './fixtures';
 import { keywordSearch, openFirstCard } from './flow';
 
-test.describe('Step 6: rating + undo', () => {
-  test('More like this -> one rerank; sheet closes; order updates; busy', async ({ page, mockApi }) => {
+test.describe('Rating & undo', () => {
+  test('Rate an item "More like this" to rerank results', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await openFirstCard(page);
     await page.getByRole('button', { name: 'More like this' }).click();
@@ -15,7 +15,7 @@ test.describe('Step 6: rating + undo', () => {
     expect(mockApi.requestsTo('fetchMore').length).toBe(0); // first rating: no background fetch
   });
 
-  test('Less like this -> one rerank', async ({ page, mockApi }) => {
+  test('Rate an item "Less like this" to rerank results', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await openFirstCard(page);
     await page.getByRole('button', { name: 'Less like this' }).click();
@@ -24,7 +24,7 @@ test.describe('Step 6: rating + undo', () => {
     expect(feedback[0].feedback_type).toBe('LESS');
   });
 
-  test('background fetch_more on 2nd rating; 3rd rerank refreshes with new results', async ({ page, mockApi }) => {
+  test('Prefetch more results in the background and surface them on the next rating', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await expect(page.getByText('3 ratings until new results')).toBeVisible();
 
@@ -55,7 +55,7 @@ test.describe('Step 6: rating + undo', () => {
     await expect(page.getByText('Refreshing with new results…')).toHaveCount(0);
   });
 
-  test('failed background fetch_more never blocks or breaks a rating', async ({ page, mockApi }) => {
+  test('Ignore background fetch-more errors without blocking or breaking ratings', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await mockApi.fail('fetchMore', 503, { detail: 'vinted unavailable' });
 
@@ -72,7 +72,7 @@ test.describe('Step 6: rating + undo', () => {
     await expect(page.locator('.product-card').first()).toBeVisible();
   });
 
-  test('Undo: preview -> confirm/cancel -> undo request -> rerank no fetch -> one slot returned', async ({ page, mockApi }) => {
+  test('Undo the last rating with confirmation preview', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await openFirstCard(page);
     await page.getByRole('button', { name: 'More like this' }).click();
@@ -100,7 +100,7 @@ test.describe('Step 6: rating + undo', () => {
     expect(undo.headers['x-session-token']).toBeDefined();
   });
 
-  test('feedback/last 404 safe; no undo when none', async ({ page }) => {
+  test('Disable Undo button when no ratings have been made yet', async ({ page }) => {
     await keywordSearch(page, 'striped'); // mock default 404 on /feedback/last
     await expect(page.getByText(/ratings until new results/)).toBeVisible();
     await expect(page.getByRole('button', { name: /Undo/ })).toBeDisabled();

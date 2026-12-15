@@ -15,13 +15,16 @@ from typing import Any
 
 PARTICIPANT_ORDER = ("Client", "FastAPI", "Vinted", "DINOv2", "FashionCLIP", "SQLite")
 
-SUITE_TITLES = {
-    "test_analyze_journey": "Analyze",
-    "test_search_journeys": "Initial search",
-    "test_feedback_journeys": "Feedback, paging & undo",
-    "test_failure_journeys": "Failures & recovery",
-    "test_concurrent_users": "Concurrent users",
-}
+
+def flow_title(title: str):
+    """Attach a product-friendly title to an E2E test for the flow viewer."""
+
+    def decorator(fn):
+        fn._flow_title = title
+        return fn
+
+    return decorator
+
 
 _SQL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("INSERT", re.compile(r"^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+[`\"'\[]?(\w+)", re.IGNORECASE)),
@@ -32,11 +35,6 @@ _SQL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 _IGNORED_TABLES = {"alembic_version", "sqlite_master", "sqlite_sequence"}
 
-_SETUP_PATHS_BY_SUITE: dict[str, set[str]] = {
-    "test_search_journeys": {"/analyze"},
-    "test_feedback_journeys": {"/analyze", "/fetch_initial", "/search_keyword"},
-}
-
 
 def _extract_request_path(label: str) -> str:
     parts = label.split()
@@ -45,7 +43,7 @@ def _extract_request_path(label: str) -> str:
     return ""
 
 
-def build_stages(events: list[FlowEvent], suite: str) -> list[dict[str, Any]]:
+def build_stages(events: list[FlowEvent], setup_paths: set[str] | None = None) -> list[dict[str, Any]]:
     """Group flat events into per-HTTP-request stages and mark leading setup stages."""
     stages: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
@@ -88,7 +86,6 @@ def build_stages(events: list[FlowEvent], suite: str) -> list[dict[str, Any]]:
     if current is not None:
         stages.append(current)
 
-    setup_paths = _SETUP_PATHS_BY_SUITE.get(suite, set())
     if setup_paths and len(stages) > 1:
         # Mark leading setup requests only if at least one non-setup stage follows.
         leading = 0
@@ -145,60 +142,13 @@ def classify_flow(test_name: str, stages: list[dict[str, Any]]) -> str:
     return "main flow"
 
 
-FRIENDLY_TEST_TITLES = {
-    "test_analyze_returns_a_token_and_analysis": "Analyze reference photo and create session",
-    "test_analyze_in_keyword_mode_skips_the_native_upload": "Skip Vinted image upload when keyword seed mode is enabled",
-    "test_analyze_native_upload_failure_is_best_effort": "Continue analysis cleanly if Vinted image upload fails",
-    "test_analyze_requires_a_file": "Reject photo analysis request when no file is uploaded",
-    "test_fetch_initial_native_orders_by_vinted_score_and_persists_the_full_pool": "Image search ranks by Vinted similarity and saves pool",
-    "test_fetch_initial_falls_back_to_keyword_when_native_fails": "Fall back to keyword search when Vinted image search fails",
-    "test_search_keyword_mints_a_token_without_an_upload": "Keyword-only search creates session and saves pool",
-    "test_fetch_initial_uses_the_keyword_scraper_in_keyword_seed_mode": "Use keyword scraper when keyword seed mode is enabled",
-    "test_keyword_catalog_non_200_returns_502": "Return 502 error when Vinted keyword catalog blocks request",
-    "test_session_endpoints_reject_a_missing_or_unknown_token": "Reject requests with missing or unknown session token (401)",
-    "test_fetch_initial_rejects_a_session_without_an_upload": "Reject image search on a keyword-only session (401)",
-    "test_stale_query_returns_404": "Return 404 when session points to a missing query",
-    "test_fetch_initial_validates_required_fields": "Reject image search with missing required fields (422)",
-    "test_rerank_persists_feedback_and_returns_the_reranked_pool": "Rating an item saves feedback and reranks results",
-    "test_trait_feedback_runs_the_trait_lane": "Trait adjustment steers results along physical trait lane",
-    "test_first_fetch_more_reuses_the_pool_then_pages_two_to_four": "Fetch-more reuses initial pool first, then loads pages 2–4",
-    "test_undo_removes_the_last_event_without_fetching": "Undo removes last rating and reranks without fetching",
-    "test_feedback_last_previews_the_most_recent_event": "Preview most recent rating for undo",
-    "test_trait_profile_returns_pool_axes": "Load trait-axis debug radar for pool and item",
-    "test_tokens_are_isolated_between_sessions": "Isolate ratings and undo history between different sessions",
-    "test_fetch_initial_skips_failed_and_corrupt_cdn_images": "Skip failed or corrupt thumbnails during image search",
-    "test_fetch_initial_survives_total_cdn_failure": "Return empty results when all image-search thumbnails fail",
-    "test_search_keyword_skips_failed_cdn_images_and_survives_total_cdn_failure": "Handle partial and total thumbnail failures during keyword search",
-    "test_fetch_more_skips_failed_cdn_images": "Skip failed or corrupt thumbnails when loading more results",
-    "test_fetch_initial_returns_502_when_native_and_keyword_fallback_both_fail": "Return 502 when both image search and keyword fallback fail",
-    "test_analyze_rejects_oversized_upload": "Reject photo upload exceeding maximum size (413)",
-    "test_analyze_rejects_wrong_content_type": "Reject unsupported non-image upload type (415)",
-    "test_analyze_rejects_empty_and_corrupt_images": "Reject empty or corrupt image uploads (422)",
-    "test_analyze_ml_failure_returns_500_without_orphaned_session": "Return 500 on analysis failure without creating an orphaned session",
-    "test_rerank_batch_rejects_empty_feedback_and_invalid_concept": "Reject empty batch feedback or unknown trait concept (422)",
-    "test_rerank_batch_rejects_session_without_query": "Reject reranking before an initial search has run (401)",
-    "test_rerank_batch_failure_leaves_no_poison_pill_feedback": "Keep ratings clean if reranking crashes so the next rating succeeds",
-    "test_fetch_more_upstream_failure_is_fail_soft_and_preserves_page_cursor": "Fail soft when next page errors and retry the same page on recovery",
-    "test_search_rate_limit_returns_429_with_retry_after": "Enforce search rate limit with 429 and Retry-After header",
-    "test_invalid_tokens_do_not_consume_global_heavy_rate_limit": "Reject invalid tokens without spending the global search quota",
-    "test_empty_pool_trait_profile_returns_404_and_rerank_batch_returns_empty_pool": "Handle trait profile (404) and rerank (empty pool) after 0-item search",
-    "test_special_character_keyword_survives_search_and_fetch_more": "Preserve special characters in keywords across search and pagination",
-    "test_multiple_users_search_rerank_fetch_more_and_undo_concurrently": "Five concurrent users search, rate, load more, and undo without cross-talk",
-    "test_health_and_other_users_stay_responsive_during_slow_search": "Keep health checks and other users' ratings responsive during a slow search",
-}
-
-
 def humanize_test_name(name: str) -> str:
-    if name in FRIENDLY_TEST_TITLES:
-        return FRIENDLY_TEST_TITLES[name]
     stem = name.removeprefix("test_")
     words = stem.replace("_", " ").strip()
     return words[:1].upper() + words[1:] if words else name
 
 
 def humanize_suite_name(file_stem: str) -> str:
-    if file_stem in SUITE_TITLES:
-        return SUITE_TITLES[file_stem]
     stem = file_stem.removeprefix("test_").replace("_", " ").strip()
     return stem[:1].upper() + stem[1:] if stem else file_stem
 
@@ -537,18 +487,21 @@ class FlowCollector:
         nodeid: str,
         docstring: str | None,
         recorder: FlowRecorder,
+        suite_title: str | None = None,
+        title: str | None = None,
+        setup_paths: set[str] | None = None,
     ) -> None:
         events = recorder.snapshot_events()
         if not events:
             return
-        stages = build_stages(events, file_stem)
+        stages = build_stages(events, setup_paths=setup_paths)
         self._records.append(
             {
                 "id": f"{file_stem}__{test_name}",
                 "suite": file_stem,
-                "suite_title": humanize_suite_name(file_stem),
+                "suite_title": suite_title or humanize_suite_name(file_stem),
                 "test_name": test_name,
-                "title": humanize_test_name(test_name),
+                "title": title or humanize_test_name(test_name),
                 "category": classify_flow(test_name, stages),
                 "docstring": (docstring or "").strip(),
                 "nodeid": nodeid,

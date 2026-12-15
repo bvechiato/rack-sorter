@@ -12,6 +12,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 from api.routes import search as search_route
 from api.tokens import hash_token
+from tests.e2e.flow_recorder import flow_title
+
+SUITE_TITLE = "Concurrent users"
 
 KEYWORD_FIELDS = {
     "keyword": "blue dress",
@@ -23,6 +26,7 @@ KEYWORD_FIELDS = {
 }
 
 
+@flow_title("Five concurrent users search, rate, load more, and undo without cross-talk")
 def test_multiple_users_search_rerank_fetch_more_and_undo_concurrently(client, db, vinted, fake_ml, png_bytes):
     """5 concurrent users (3 image-seeded, 2 keyword-only) run full journeys without lock errors or cross-talk."""
     user_count = 5
@@ -108,6 +112,7 @@ def test_multiple_users_search_rerank_fetch_more_and_undo_concurrently(client, d
     assert db("SELECT COUNT(*) FROM rerank_feedback")[0][0] == 0
 
 
+@flow_title("Keep health checks and other users' ratings responsive during a slow search")
 def test_health_and_other_users_stay_responsive_during_slow_search(client, vinted, fake_ml, png_bytes, monkeypatch):
     """While User A's /fetch_initial is blocked in the worker pool, User B's /health and /rerank_batch still complete."""
     # Set up User A (uploaded photo, about to search) and User B (already has an active search session).

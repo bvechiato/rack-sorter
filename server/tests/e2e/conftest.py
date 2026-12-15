@@ -360,13 +360,18 @@ def flow_recorder(request, monkeypatch):
     yield recorder
 
     file_stem = Path(str(request.node.path)).stem
-    docstring = getattr(request.node.obj, "__doc__", None)
+    module = getattr(request.node, "module", None)
+    test_fn = getattr(request.node, "obj", None)
+    docstring = getattr(test_fn, "__doc__", None)
     collector.add(
         file_stem=file_stem,
         test_name=request.node.name,
         nodeid=request.node.nodeid,
         docstring=docstring,
         recorder=recorder,
+        suite_title=getattr(module, "SUITE_TITLE", None),
+        title=getattr(test_fn, "_flow_title", None),
+        setup_paths=getattr(module, "SETUP_PATHS", None),
     )
 
 
