@@ -126,7 +126,9 @@ def test_modal_client_edge_cases_and_retries(monkeypatch):
     monkeypatch.setattr(ml_client, "_RETRY_BACKOFF_SECONDS", 0.0)
 
     # Empty list inputs short-circuit without HTTP calls.
-    monkeypatch.setattr(ml_client, "_http_client", httpx.Client(transport=httpx.MockTransport(lambda _r: pytest.fail())))
+    monkeypatch.setattr(
+        ml_client, "_http_client", httpx.Client(transport=httpx.MockTransport(lambda _r: pytest.fail()))
+    )
     assert ml_client.embed_dino_urls([]) == []
     assert ml_client.embed_dino_bytes([]) == []
     assert ml_client.embed_clip_image_urls([]) == []
