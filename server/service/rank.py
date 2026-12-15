@@ -45,6 +45,10 @@ _image_scrapers = threading.local()
 # happens on first use (never at import time); `onnxruntime` is imported inside `get_dino_session`.
 _ort_session = None
 
+_dino_session_lock = threading.Lock()
+_dino_processor_lock = threading.Lock()
+_dino_model_lock = threading.Lock()
+
 
 def _inference_backend() -> str:
     """DINO inference backend: `onnx` int8 (default) or `torch`. Same `facebook/dinov2-base` model."""
@@ -60,17 +64,19 @@ def get_dino_session():
     """Lazily create a single ONNX Runtime `InferenceSession` for exported `facebook/dinov2-base`."""
     global _ort_session
     if _ort_session is None:
-        if not DINO_ONNX_PATH:
-            raise RuntimeError("RS_DINO_BACKEND=onnx requires RS_DINO_ONNX_PATH to an exported .onnx model")
-        import onnxruntime as ort  # noqa: PLC0415 - lazy so tests / torch path don't need onnxruntime
+        with _dino_session_lock:
+            if _ort_session is None:
+                if not DINO_ONNX_PATH:
+                    raise RuntimeError("RS_DINO_BACKEND=onnx requires RS_DINO_ONNX_PATH to an exported .onnx model")
+                import onnxruntime as ort  # noqa: PLC0415 - lazy so tests / torch path don't need onnxruntime
 
-        providers = [p.strip() for p in DINO_ONNX_PROVIDERS.split(",") if p.strip()] or ["CPUExecutionProvider"]
-        session_options = ort.SessionOptions()
-        session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        session_options.inter_op_num_threads = 1
-        if DINO_ORT_INTRA_OP_THREADS > 0:
-            session_options.intra_op_num_threads = DINO_ORT_INTRA_OP_THREADS
-        _ort_session = ort.InferenceSession(DINO_ONNX_PATH, sess_options=session_options, providers=providers)
+                providers = [p.strip() for p in DINO_ONNX_PROVIDERS.split(",") if p.strip()] or ["CPUExecutionProvider"]
+                session_options = ort.SessionOptions()
+                session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                session_options.inter_op_num_threads = 1
+                if DINO_ORT_INTRA_OP_THREADS > 0:
+                    session_options.intra_op_num_threads = DINO_ORT_INTRA_OP_THREADS
+                _ort_session = ort.InferenceSession(DINO_ONNX_PATH, sess_options=session_options, providers=providers)
     return _ort_session
 
 
@@ -91,16 +97,21 @@ def warm_dino() -> None:
 def get_dino_processor():
     global processor
     if processor is None:
-        processor = AutoImageProcessor.from_pretrained(MODEL_ID)
+        with _dino_processor_lock:
+            if processor is None:
+                processor = AutoImageProcessor.from_pretrained(MODEL_ID)
     return processor
 
 
 def get_dino_model():
     global model
     if model is None:
-        model = AutoModel.from_pretrained(MODEL_ID)
-        model.eval()
-        logger.debug("Initialised local DINOv2 for vector extraction")
+        with _dino_model_lock:
+            if model is None:
+                loaded = AutoModel.from_pretrained(MODEL_ID)
+                loaded.eval()
+                model = loaded
+                logger.debug("Initialised local DINOv2 for vector extraction")
     return model
 
 
@@ -212,14 +223,18 @@ def _run_dino(downloaded, anchor_array):
         _warm_backend()
 
     def _decode(batch):
-        try:
-            return [Image.open(io.BytesIO(blob)).convert("L").convert("RGB") for (_, blob) in batch]
-        except Exception as e:
-            _drop_batch_error(e)
-            return None
+        valid_batch = []
+        images = []
+        for item, blob in batch:
+            try:
+                images.append(Image.open(io.BytesIO(blob)).convert("L").convert("RGB"))
+                valid_batch.append((item, blob))
+            except Exception as e:
+                logger.warning("Skipping corrupt image during DINO decode for %s: %s", item.url, e)
+        return (valid_batch, images) if images else None
 
     with timed(logger, "rank dino decode", items=len(downloaded)):
-        decoded = [(batch, images) for batch in batches if (images := _decode(batch)) is not None]
+        decoded = [pair for batch in batches if (pair := _decode(batch)) is not None]
 
     def _tensorise(images):
         try:
@@ -275,18 +290,30 @@ def _run_clip(successful, downloaded):
     """Batched FashionCLIP inference: sets clip_embedding on each item."""
     by_item = {item: blob for item, blob in downloaded}
     proc = get_clip_processor()
-    model = get_clip_model()
+    clip_model = get_clip_model()
     items = successful
     for start in range(0, len(items), CLIP_BATCH_SIZE):
         batch_items = items[start : start + CLIP_BATCH_SIZE]
-        batch = [(it, by_item[it]) for it in batch_items]
-        images = [Image.open(io.BytesIO(blob)).convert("RGB") for (_, blob) in batch]
-        inputs = proc(images=images, return_tensors="pt")
-        with torch.inference_mode():
-            features = model.get_image_features(**inputs)
-            features = features / features.norm(dim=-1, keepdim=True)
-        for i, (item, _blob) in enumerate(batch):
-            item.clip_embedding = features[i].squeeze().numpy().tolist()
+        valid_batch = []
+        images = []
+        for it in batch_items:
+            blob = by_item[it]
+            try:
+                images.append(Image.open(io.BytesIO(blob)).convert("RGB"))
+                valid_batch.append(it)
+            except Exception as e:
+                logger.warning("Skipping corrupt image during CLIP decode for %s: %s", it.url, e)
+        if not images:
+            continue
+        try:
+            inputs = proc(images=images, return_tensors="pt")
+            with torch.inference_mode():
+                features = clip_model.get_image_features(**inputs)
+                features = features / features.norm(dim=-1, keepdim=True)
+            for i, item in enumerate(valid_batch):
+                item.clip_embedding = features[i].squeeze().numpy().tolist()
+        except Exception as e:
+            logger.warning("CLIP batch failed: %s", e)
 
 
 def process_and_rank_pool(
@@ -355,7 +382,11 @@ def fetch_image_bytes_from_item(item: SearchItem) -> bytes | None:
         logger.warning("No image URL found for item: %s", item.title)
         return None
 
-    response = get_image_scraper().get(image_url, timeout=3)
+    try:
+        response = get_image_scraper().get(image_url, timeout=3)
+    except Exception as e:
+        logger.warning("Failed to fetch image from %s: %s", image_url, e)
+        return None
     if response.status_code != 200:
         logger.warning("Failed to fetch image from %s, status code: %s", image_url, response.status_code)
         return None
@@ -364,7 +395,11 @@ def fetch_image_bytes_from_item(item: SearchItem) -> bytes | None:
 
 def fetch_image_bytes_from_url(url: str) -> bytes | None:
     """Fetches image bytes from a given item using cloudscraper."""
-    response = get_image_scraper().get(url, timeout=3)
+    try:
+        response = get_image_scraper().get(url, timeout=3)
+    except Exception as e:
+        logger.warning("Failed to fetch image from %s: %s", url, e)
+        return None
     if response.status_code != 200:
         logger.warning("Failed to fetch image from %s, status code: %s", url, response.status_code)
         return None

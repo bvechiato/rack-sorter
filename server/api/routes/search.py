@@ -1,8 +1,8 @@
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
 
-from api.limits import limit_light, limit_rerank, limit_rerank_batch, limit_search
+from api.limits import check_search_limit, limit_light, limit_rerank, limit_rerank_batch, limit_search
 from api.mapper import to_ItemResponse
 from api.models import (
     BatchRerankRequest,
@@ -20,13 +20,14 @@ from service.background_clip import backfill_clip_for_query
 from service.display import display_items
 from service.eval_db import save_query_to_db
 from service.feedback_flow import (
+    InvalidFeedbackError,
     apply_feedback_and_rerank,
     fetch_more_pool,
     get_last_feedback,
     undo_feedback_and_rerank,
 )
 from service.pool import reset_page_cursor
-from service.profile import build_trait_profile
+from service.profile import EmptyTraitProfileError, build_trait_profile
 from service.seed_flow import build_ranked_pool
 from service.session import (
     UnknownTokenError,
@@ -73,8 +74,9 @@ def _resolve_session(session_token: str | None) -> tuple[int, int | None]:
     return query.id, query.upload_id
 
 
-@router.post("/fetch_initial", dependencies=[Depends(limit_search)])
-async def fetch_initial(
+@router.post("/fetch_initial")
+def fetch_initial(
+    http_request: Request,
     bg_tasks: BackgroundTasks,
     request: FetchInitialRequest,
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
@@ -83,6 +85,7 @@ async def fetch_initial(
     session = _get_session(token)
     if session.upload_id is None:
         raise HTTPException(status_code=401, detail="session has no upload")
+    check_search_limit(http_request)
 
     processed_items, query_params = build_ranked_pool(request, upload_id=session.upload_id)
     logger.info("Constructed Query Parameters: %s", query_params)
@@ -95,7 +98,7 @@ async def fetch_initial(
 
 
 @router.post("/search_keyword", dependencies=[Depends(limit_search)])
-async def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchRequest) -> SessionResponse:
+def search_keyword(bg_tasks: BackgroundTasks, request: KeywordSearchRequest) -> SessionResponse:
     """Keyword-only search: no upload exists, so ranking uses pool-mean anchors."""
     processed_items, query_params = build_ranked_pool(request, keyword_mode=True)
     logger.info("Constructed keyword Query Parameters: %s", query_params)
@@ -136,6 +139,8 @@ def rerank_pool(
             upload_id=upload_id,
         )
         return SessionResponse(pool=to_ItemResponse(result.pool), token=token)
+    except InvalidFeedbackError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
@@ -160,17 +165,21 @@ def rerank_batch(
         ]
         result = apply_feedback_and_rerank(session_id, events, upload_id=upload_id)
         return SessionResponse(pool=to_ItemResponse(result.pool), token=token)
+    except InvalidFeedbackError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reranking crashed: {str(e)}") from e
 
 
-@router.post("/fetch_more", dependencies=[Depends(limit_search)])
+@router.post("/fetch_more")
 def fetch_more(
+    http_request: Request,
     bg_tasks: BackgroundTasks,
     x_session_token: str | None = Header(default=None, alias="X-Session-Token"),
 ) -> FetchMoreResponse:
     """Append one extra catalogue page to the session's stored pool."""
     session_id, _upload_id = _resolve_session(x_session_token)
+    check_search_limit(http_request)
     result = fetch_more_pool(
         session_id,
         schedule_clip_backfill=lambda: bg_tasks.add_task(backfill_clip_for_query, session_id),
@@ -187,6 +196,8 @@ def trait_profile(
     session_id, resolved_upload_id = _resolve_session(x_session_token)
     try:
         return TraitProfileResponse(**build_trait_profile(session_id, item_url=item_url, upload_id=resolved_upload_id))
+    except EmptyTraitProfileError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Trait profile failed: {str(e)}") from e
 

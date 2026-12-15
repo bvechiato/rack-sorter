@@ -46,6 +46,9 @@ from tests.e2e.flow_recorder import (
 
 TOKEN_PREFIX = "rs_"
 
+_REAL_FETCH_IMAGE_FROM_ITEM = rank.fetch_image_bytes_from_item
+_REAL_FETCH_IMAGE_FROM_URL = rank.fetch_image_bytes_from_url
+
 
 def _unit(seed: bytes, dim: int) -> np.ndarray:
     """Deterministic unit vector from a seed (stable across runs and processes)."""
@@ -420,6 +423,34 @@ def vinted(monkeypatch, flow_recorder):
     server.server_close()
 
 
+class ImageCdnStub:
+    """Configurable stand-in for image CDN GETs through rank's real fetch helpers."""
+
+    def __init__(self):
+        self.default_mode = "ok"
+        self.url_modes: dict[str, str] = {}
+        self.requested_urls: list[str] = []
+
+    def _mode_for(self, url: str) -> str:
+        for needle, mode in self.url_modes.items():
+            if needle in url:
+                return mode
+        return self.default_mode
+
+    def get(self, url: str, **_kwargs):
+        self.requested_urls.append(url)
+        mode = self._mode_for(url)
+        if mode == "status_500":
+            return SimpleNamespace(status_code=500, content=b"server error")
+        if mode == "corrupt":
+            return SimpleNamespace(status_code=200, content=b"not-a-valid-image")
+        if mode == "timeout":
+            raise TimeoutError(f"CDN timed out fetching {url}")
+        if mode == "connection_error":
+            raise ConnectionError(f"CDN connection failed for {url}")
+        return SimpleNamespace(status_code=200, content=_png_bytes(url))
+
+
 @pytest.fixture
 def fake_ml(monkeypatch, flow_recorder):
     """Deterministic DINOv2/FashionCLIP fakes + stubbed image downloads."""
@@ -430,3 +461,13 @@ def fake_ml(monkeypatch, flow_recorder):
     monkeypatch.setattr(identifier, "processor", _FakeCLIPProcessor())
     monkeypatch.setattr(rank, "fetch_image_bytes_from_item", lambda item: _png_bytes(item.url))
     monkeypatch.setattr(rank, "fetch_image_bytes_from_url", lambda url: _png_bytes(url))
+
+
+@pytest.fixture
+def image_cdn(fake_ml, monkeypatch):
+    """Route real rank image downloads through ImageCdnStub with per-URL fault modes."""
+    cdn = ImageCdnStub()
+    monkeypatch.setattr(rank, "fetch_image_bytes_from_item", _REAL_FETCH_IMAGE_FROM_ITEM)
+    monkeypatch.setattr(rank, "fetch_image_bytes_from_url", _REAL_FETCH_IMAGE_FROM_URL)
+    monkeypatch.setattr(rank, "get_image_scraper", lambda: cdn)
+    return cdn

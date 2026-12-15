@@ -19,6 +19,7 @@ SUITE_TITLES = {
     "test_analyze_journey": "Analyze",
     "test_search_journeys": "Initial search",
     "test_feedback_journeys": "Feedback, paging & undo",
+    "test_failure_journeys": "Failures & recovery",
 }
 
 _SQL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -164,6 +165,23 @@ FRIENDLY_TEST_TITLES = {
     "test_feedback_last_previews_the_most_recent_event": "Preview most recent rating for undo",
     "test_trait_profile_returns_pool_axes": "Load trait-axis debug radar for pool and item",
     "test_tokens_are_isolated_between_sessions": "Isolate ratings and undo history between different sessions",
+    "test_fetch_initial_skips_failed_and_corrupt_cdn_images": "Skip failed or corrupt thumbnails during image search",
+    "test_fetch_initial_survives_total_cdn_failure": "Return empty results when all image-search thumbnails fail",
+    "test_search_keyword_skips_failed_cdn_images_and_survives_total_cdn_failure": "Handle partial and total thumbnail failures during keyword search",
+    "test_fetch_more_skips_failed_cdn_images": "Skip failed or corrupt thumbnails when loading more results",
+    "test_fetch_initial_returns_502_when_native_and_keyword_fallback_both_fail": "Return 502 when both image search and keyword fallback fail",
+    "test_analyze_rejects_oversized_upload": "Reject photo upload exceeding maximum size (413)",
+    "test_analyze_rejects_wrong_content_type": "Reject unsupported non-image upload type (415)",
+    "test_analyze_rejects_empty_and_corrupt_images": "Reject empty or corrupt image uploads (422)",
+    "test_analyze_ml_failure_returns_500_without_orphaned_session": "Return 500 on analysis failure without creating an orphaned session",
+    "test_rerank_batch_rejects_empty_feedback_and_invalid_concept": "Reject empty batch feedback or unknown trait concept (422)",
+    "test_rerank_batch_rejects_session_without_query": "Reject reranking before an initial search has run (401)",
+    "test_rerank_batch_failure_leaves_no_poison_pill_feedback": "Keep ratings clean if reranking crashes so the next rating succeeds",
+    "test_fetch_more_upstream_failure_is_fail_soft_and_preserves_page_cursor": "Fail soft when next page errors and retry the same page on recovery",
+    "test_search_rate_limit_returns_429_with_retry_after": "Enforce search rate limit with 429 and Retry-After header",
+    "test_invalid_tokens_do_not_consume_global_heavy_rate_limit": "Reject invalid tokens without spending the global search quota",
+    "test_empty_pool_trait_profile_returns_404_and_rerank_batch_returns_empty_pool": "Handle trait profile (404) and rerank (empty pool) after 0-item search",
+    "test_special_character_keyword_survives_search_and_fetch_more": "Preserve special characters in keywords across search and pagination",
 }
 
 

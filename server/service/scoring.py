@@ -29,17 +29,20 @@ def compute_base_visual_scores(items, intent_vector):
     return scored_items
 
 
-def build_intent_vector(anchor_embedding, image_feedback):
+def build_intent_vector(anchor_embedding, image_feedback, items=None):
     """Computes the visual center of mass over raw DINO space."""
     if not image_feedback:
         return anchor_embedding.reshape(1, -1)
 
+    items_by_url = {item.url: item for item in items} if items is not None else {}
     positive_embeddings = []
     negative_embeddings = []
 
     for feedback in image_feedback:
         try:
-            item = get_item_by_url(feedback.item_url)
+            item = items_by_url.get(feedback.item_url)
+            if item is None:
+                item = get_item_by_url(feedback.item_url)
             embedding = np.array(item.embedding, dtype=float)
             if embedding.shape != (DINO_DIM,):
                 raise ValueError(f"expected {DINO_DIM}-d DINO vector, got {embedding.shape}")

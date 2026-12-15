@@ -194,12 +194,9 @@ def test_fetch_more_stops_at_native_total_pages(monkeypatch, session_state):
 
 
 def test_fetch_more_skips_when_already_in_flight(monkeypatch):
-    lock = pool._lock_for(99)
-    lock.acquire()
-    try:
+    with pool._query_lock(99, blocking=False) as acquired:
+        assert acquired is True
         assert pool.fetch_more_for_query(99) == FetchMoreResult(added=0, exhausted=False)
-    finally:
-        lock.release()
 
 
 def test_fetch_more_passes_query_upload_and_keyword_mode_to_ranking(monkeypatch):

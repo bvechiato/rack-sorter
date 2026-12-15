@@ -50,7 +50,7 @@ def test_rerank_simple(monkeypatch):
         SearchItem(title="a", url="u1", embedding=[1, 0, 0], similarity_score=0.5),
         SearchItem(title="b", url="u2", embedding=[0, 1, 0], similarity_score=0.9),
     ]
-    monkeypatch.setattr(ve, "build_intent_vector", lambda anchor, fb: np.array([[1.0, 0.0, 0.0]]))
+    monkeypatch.setattr(ve, "build_intent_vector", lambda anchor, fb, items=None: np.array([[1.0, 0.0, 0.0]]))
     monkeypatch.setattr(ve, "visual_anchor", lambda upload_id, items: np.array([[1.0, 0.0, 0.0]]))
 
     reranked = ve.rerank(prev, [], query_id=7, upload_id=1)

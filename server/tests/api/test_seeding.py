@@ -5,7 +5,7 @@ from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from PIL import Image
 
 from api.models import FetchInitialRequest, FetchInitialResponse, KeywordSearchRequest, RerankRequest
@@ -62,6 +62,10 @@ def _keyword_request():
     )
 
 
+def _http_request() -> Request:
+    return Request({"type": "http", "headers": [], "client": ("127.0.0.1", 0)})
+
+
 def _background_tasks(tasks):
     return SimpleNamespace(add_task=lambda fn, *args: tasks.append((fn, args)))
 
@@ -86,7 +90,7 @@ def test_fetch_initial_delegates_to_seed_flow(monkeypatch):
     monkeypatch.setattr(search, "attach_query", lambda session_id, query_id: seen.update(attach=(session_id, query_id)))
     tasks = []
 
-    response = asyncio.run(search.fetch_initial(_background_tasks(tasks), _request(), TOKEN))
+    response = search.fetch_initial(_http_request(), _background_tasks(tasks), _request(), TOKEN)
 
     assert seen["request"] == _request()
     assert seen["upload_id"] == 7  # the session's upload, never a request field
@@ -128,7 +132,7 @@ def test_fetch_initial_caps_native_response_but_saves_the_full_pool(monkeypatch)
     monkeypatch.setattr(search, "attach_query", lambda session_id, query_id: None)
     tasks = []
 
-    response = asyncio.run(search.fetch_initial(_background_tasks(tasks), _request(), TOKEN))
+    response = search.fetch_initial(_http_request(), _background_tasks(tasks), _request(), TOKEN)
 
     assert len(response.pool) == 24
     assert response.pool[0].url == "u0"
@@ -177,7 +181,7 @@ def test_search_keyword_creates_a_session_without_an_upload(monkeypatch):
     monkeypatch.setattr(search, "display_items", fake_display)
     tasks = []
 
-    response = asyncio.run(search.search_keyword(_background_tasks(tasks), _keyword_request()))
+    response = search.search_keyword(_background_tasks(tasks), _keyword_request())
 
     assert seen["build"][0] == _keyword_request()
     assert seen["build"][1] is True
@@ -200,7 +204,7 @@ def test_fetch_initial_requires_a_session_token(monkeypatch):
     monkeypatch.setattr(search, "save_query_to_db", fail)
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(search.fetch_initial(_background_tasks([]), _request(), None))
+        search.fetch_initial(_http_request(), _background_tasks([]), _request(), None)
 
     assert exc.value.status_code == 401
     assert "token" in exc.value.detail
@@ -218,7 +222,7 @@ def test_fetch_initial_rejects_an_unknown_token(monkeypatch):
     monkeypatch.setattr(search, "save_query_to_db", fail)
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(search.fetch_initial(_background_tasks([]), _request(), "rs_unknown"))
+        search.fetch_initial(_http_request(), _background_tasks([]), _request(), "rs_unknown")
 
     assert exc.value.status_code == 401
     assert "invalid or revoked" in exc.value.detail
@@ -228,7 +232,7 @@ def test_fetch_initial_rejects_a_session_without_an_upload(monkeypatch):
     _stub_session(monkeypatch, _session(upload_id=None, query_id=None))
 
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(search.fetch_initial(_background_tasks([]), _request(), TOKEN))
+        search.fetch_initial(_http_request(), _background_tasks([]), _request(), TOKEN)
 
     assert exc.value.status_code == 401
     assert "no upload" in exc.value.detail

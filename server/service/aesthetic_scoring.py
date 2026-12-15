@@ -13,6 +13,7 @@ off). The history is append-only, so last-write-wins per phrase is what makes re
 """
 
 import logging
+import threading
 from collections.abc import Sequence
 
 import numpy as np
@@ -23,14 +24,18 @@ from service.trait_scoring import _axis_z_scores
 
 logger = logging.getLogger(__name__)
 
+_MAX_AXIS_CACHE = 512
+
 # phrase (stripped, lower-cased) -> unit axis. Same intent typed twice shares one axis.
 _axis_cache: dict[str, np.ndarray] = {}
+_axis_cache_guard = threading.Lock()
 
 
 def get_aesthetic_axis(phrase: str) -> np.ndarray:
     """Unit-normalised 512-d FashionCLIP text embedding of the user's phrase."""
     key = phrase.strip().lower()
-    axis = _axis_cache.get(key)
+    with _axis_cache_guard:
+        axis = _axis_cache.get(key)
     if axis is None:
         from service.identifier import get_text_embeddings
 
@@ -39,7 +44,10 @@ def get_aesthetic_axis(phrase: str) -> np.ndarray:
         if norm == 0:
             raise ValueError(f"Degenerate aesthetic phrase {phrase!r}: embeds to the zero vector")
         axis = vector / norm
-        _axis_cache[key] = axis
+        with _axis_cache_guard:
+            if key not in _axis_cache and len(_axis_cache) >= _MAX_AXIS_CACHE:
+                _axis_cache.pop(next(iter(_axis_cache)), None)
+            _axis_cache[key] = axis
     return axis
 
 
