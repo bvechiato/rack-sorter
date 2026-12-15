@@ -4,8 +4,16 @@ import os
 from dtos import SearchItem
 from model.repository.constants import UPLOADS_PATH
 from model.repository.query import get_query_by_upload_id
+from model.repository.retention import prune_expired_data
 from model.repository.search_items import get_items_by_query_id
 from model.repository.user_uploads import get_upload_by_id
+
+__all__ = [
+    "get_results_by_query_id",
+    "get_results_by_upload_id",
+    "get_upload_bytes_by_id",
+    "prune_expired_data",
+]
 
 logger = logging.getLogger(__name__)
 

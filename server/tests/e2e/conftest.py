@@ -377,10 +377,11 @@ def png_bytes():
 def db_path(tmp_path, monkeypatch):
     """Temp SQLite DB wired through every import-time binding (config, constants, eval_db)."""
     path = tmp_path / "e2e.db"
+    uploads = str(tmp_path / "uploads")
     monkeypatch.setattr(config, "DB_PATH", str(path))
     monkeypatch.setattr(repo_constants, "DB", str(path))
-    monkeypatch.setattr(eval_db, "DB", str(path))
-    monkeypatch.setattr(eval_db, "UPLOADS_PATH", str(tmp_path / "uploads"))
+    monkeypatch.setattr(repo_constants, "UPLOADS_PATH", uploads)
+    monkeypatch.setattr(eval_db, "UPLOADS_PATH", uploads)
     return path
 
 

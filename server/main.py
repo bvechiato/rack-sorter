@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from api.routes import analyze, health, search
-from config import CORS_ORIGINS, WARM_MODELS
+from config import CORS_ORIGINS, RETENTION_DAYS, WARM_MODELS
 
 
 # Keep uvicorn's INFO logs, but drop the repetitive liveness/model-discovery probes
@@ -47,6 +47,16 @@ async def lifespan(app: FastAPI):
     from alembic.config import Config
 
     command.upgrade(Config(str(Path(__file__).with_name("alembic.ini"))), "head")
+
+    if RETENTION_DAYS > 0:
+        try:
+            from service.repository import prune_expired_data
+
+            pruned = prune_expired_data(RETENTION_DAYS)
+            if any(pruned.values()):
+                logger.info("Startup retention prune (%dd): %s", RETENTION_DAYS, pruned)
+        except Exception:
+            logger.exception("Startup retention prune failed; continuing startup")
 
     if WARM_MODELS:
         # Best-effort: a failed download must not stop the app from serving /health.
