@@ -20,6 +20,7 @@ SUITE_TITLES = {
     "test_search_journeys": "Initial search",
     "test_feedback_journeys": "Feedback, paging & undo",
     "test_failure_journeys": "Failures & recovery",
+    "test_concurrent_users": "Concurrent users",
 }
 
 _SQL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -182,6 +183,8 @@ FRIENDLY_TEST_TITLES = {
     "test_invalid_tokens_do_not_consume_global_heavy_rate_limit": "Reject invalid tokens without spending the global search quota",
     "test_empty_pool_trait_profile_returns_404_and_rerank_batch_returns_empty_pool": "Handle trait profile (404) and rerank (empty pool) after 0-item search",
     "test_special_character_keyword_survives_search_and_fetch_more": "Preserve special characters in keywords across search and pagination",
+    "test_multiple_users_search_rerank_fetch_more_and_undo_concurrently": "Five concurrent users search, rate, load more, and undo without cross-talk",
+    "test_health_and_other_users_stay_responsive_during_slow_search": "Keep health checks and other users' ratings responsive during a slow search",
 }
 
 
