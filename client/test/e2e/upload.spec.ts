@@ -3,8 +3,8 @@ import { FILE_INPUT, dropAnchorImage, pickAnchorImage, pickFile } from './upload
 
 const PNG_DATA_URL = /^url\("?data:image\/png;base64,/;
 
-test.describe('Step 4: deterministic test image + real file input + drag & drop', () => {
-  test('committed image picked via real input; real FileReader; original preserved', async ({ page, mockApi }) => {
+test.describe('Image upload', () => {
+  test('Upload a reference photo via file picker', async ({ page, mockApi }) => {
     await page.goto('/');
     await pickAnchorImage(page);
 
@@ -23,14 +23,14 @@ test.describe('Step 4: deterministic test image + real file input + drag & drop'
     await expect(page.locator('.keyword-wrapper')).toHaveCount(0);
   });
 
-  test('drag & drop an image onto the tile (real DataTransfer)', async ({ page, mockApi }) => {
+  test('Upload a reference photo via drag & drop', async ({ page, mockApi }) => {
     await page.goto('/');
     await dropAnchorImage(page);
     await expect(page.locator('.upload-image-set .image-forward')).toBeVisible();
     await expect.poll(() => mockApi.requestsTo('analyze').length).toBe(1);
   });
 
-  test('rejects a non-image file: no /analyze, no preview, error surfaced', async ({ page, mockApi }) => {
+  test('Reject non-image upload with an error message', async ({ page, mockApi }) => {
     await page.goto('/');
     await pickFile(page, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
     await expect(page.getByRole('alert')).toContainText('Please choose an image file');
@@ -38,14 +38,14 @@ test.describe('Step 4: deterministic test image + real file input + drag & drop'
     expect(mockApi.requestsTo('analyze').length).toBe(0);
   });
 
-  test('rejects an empty image file', async ({ page, mockApi }) => {
+  test('Reject empty image file upload', async ({ page, mockApi }) => {
     await page.goto('/');
     await pickFile(page, { name: 'empty.png', mimeType: 'image/png', buffer: Buffer.alloc(0) });
     await expect(page.getByRole('alert')).toContainText('The selected image is empty');
     expect(mockApi.requestsTo('analyze').length).toBe(0);
   });
 
-  test('rejects an image over the 10 MB limit', async ({ page, mockApi }) => {
+  test('Reject reference photo larger than 10 MB', async ({ page, mockApi }) => {
     await page.goto('/');
     const big = Buffer.alloc(10 * 1024 * 1024 + 1, 1);
     await pickFile(page, { name: 'big.png', mimeType: 'image/png', buffer: big });
@@ -53,7 +53,7 @@ test.describe('Step 4: deterministic test image + real file input + drag & drop'
     expect(mockApi.requestsTo('analyze').length).toBe(0);
   });
 
-  test('re-picking the same file fires analysis again', async ({ page, mockApi }) => {
+  test('Re-selecting the same reference photo re-runs analysis', async ({ page, mockApi }) => {
     await page.goto('/');
     const input = page.locator(FILE_INPUT);
     await input.setInputFiles('test/e2e/fixtures/anchor.png');
@@ -62,7 +62,7 @@ test.describe('Step 4: deterministic test image + real file input + drag & drop'
     await expect.poll(() => mockApi.requestsTo('analyze').length).toBe(2);
   });
 
-  test('re-picking is disabled while analyzing', async ({ page }) => {
+  test('Disable replacing reference photo while analysis is running', async ({ page }) => {
     await page.goto('/');
     // Hold POST /analyze open to observe the in-progress state.
     let release!: () => void;

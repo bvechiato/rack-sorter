@@ -272,7 +272,7 @@ def test_aesthetic_events_do_not_feed_the_visual_lane(monkeypatch):
     _inject_text_embeddings(monkeypatch)
     captured = {}
 
-    def fake_intent(anchor, image_feedback):
+    def fake_intent(anchor, image_feedback, items=None):
         captured["image_fb"] = image_feedback
         return np.array([[1.0, 0.0]])
 

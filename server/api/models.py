@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from service.traits import Trait
 
@@ -87,7 +87,7 @@ class FeedbackEvent(BaseModel):
 class BatchRerankRequest(BaseModel):
     # Applied as one unit: one rerank is returned so the client refreshes exactly once
     # no matter how many traits were queued.
-    feedback: list[FeedbackEvent]
+    feedback: list[FeedbackEvent] = Field(min_length=1)
 
 
 class FetchMoreResponse(BaseModel):

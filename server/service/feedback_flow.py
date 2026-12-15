@@ -11,16 +11,20 @@ from model.repository.feedback import (
     delete_last_feedback_for_query,
     get_feedback_for_query,
     get_last_feedback_for_query,
-    insert_feedback_for_query,
+    insert_feedback_batch_for_query,
 )
 from model.repository.query import get_query_by_id
 from service.display import display_items
-from service.pool import fetch_more_for_query, should_skip_first_fetch
+from service.pool import fetch_more_for_query
 from service.repository import get_results_by_query_id
 from service.rerank import rerank
 from service.timing import timed
 
 logger = logging.getLogger(__name__)
+
+
+class InvalidFeedbackError(ValueError):
+    """Caller supplied an invalid or empty feedback payload."""
 
 
 def _display_for_query(items, query_id: int):
@@ -39,18 +43,19 @@ def apply_feedback_and_rerank(
     events: Sequence[RerankFeedback],
     upload_id: int | None = None,
 ) -> FeedbackRerankResult:
-    """Persist feedback and rerank the existing pool without fetching."""
+    """Rerank the existing pool with the new feedback and persist atomically only if reranking succeeds."""
     if not events:
-        raise ValueError("feedback must contain at least one event")
-
-    for event in events:
-        insert_feedback_for_query(query_id, event.item_url, event.feedback_type, event.concept, event.aesthetic)
-    logger.info("Inserted %d feedback event(s) for query %d", len(events), query_id)
+        raise InvalidFeedbackError("feedback must contain at least one event")
 
     previous_results = get_results_by_query_id(query_id)
     feedback_history = get_feedback_for_query(query_id)
-    processed_items = rerank(previous_results, feedback_history, query_id, upload_id=upload_id)
-    return FeedbackRerankResult(pool=_display_for_query(processed_items, query_id), query_id=query_id)
+    processed_items = rerank(previous_results, [*feedback_history, *events], query_id, upload_id=upload_id)
+    visible = _display_for_query(processed_items, query_id)
+
+    insert_feedback_batch_for_query(query_id, events)
+    logger.info("Inserted %d feedback event(s) for query %d", len(events), query_id)
+
+    return FeedbackRerankResult(pool=visible, query_id=query_id)
 
 
 def fetch_more_pool(
@@ -59,10 +64,8 @@ def fetch_more_pool(
 ) -> FetchMoreResult:
     """Pull one extra catalogue page into the stored pool, fail-soft on upstream errors."""
     try:
-        if should_skip_first_fetch(query_id):
-            return FetchMoreResult(added=0, exhausted=False)
         with timed(logger, "fetch_more", query_id=query_id):
-            result = fetch_more_for_query(query_id)
+            result = fetch_more_for_query(query_id, respect_first_skip=True)
         if result.added and schedule_clip_backfill is not None:
             schedule_clip_backfill()
         return result

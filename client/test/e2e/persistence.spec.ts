@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 
-test.describe('Step 6: session persistence (localStorage)', () => {
-  test('keyword, sizes, price, conditions persisted + restored on reload', async ({ page }) => {
+test.describe('Persistence', () => {
+  test('Restore keyword and marketplace filters after page reload', async ({ page }) => {
     await page.goto('/');
     await page.locator('.keyword-wrapper input').fill('striped');
     await page.getByLabel('Max price').fill('42');
@@ -19,7 +19,7 @@ test.describe('Step 6: session persistence (localStorage)', () => {
     expect(keys).toEqual(expect.arrayContaining(['rs_keyword', 'rs_max_price', 'rs_size_id', 'rs_condition_id']));
   });
 
-  test('results, query_id, picks, undo NOT persisted; mode not persisted', async ({ page, mockApi }) => {
+  test('Do not persist results, ratings, or search mode across reloads', async ({ page, mockApi }) => {
     await page.goto('/');
     await page.locator('.keyword-wrapper input').fill('striped');
     await page.getByRole('button', { name: 'Search Vinted' }).click();
@@ -32,7 +32,7 @@ test.describe('Step 6: session persistence (localStorage)', () => {
     expect(mockApi.requestsTo('searchKeyword').length).toBe(searchesBeforeReload); // unchanged after reload
   });
 
-  test('localStorage cleared -> clean setup; seeded storage restores filters', async ({ page }) => {
+  test('Start clean when storage is empty and restore saved filters', async ({ page }) => {
     await page.goto('/');
     await page.evaluate(() => localStorage.clear());
     await page.reload();

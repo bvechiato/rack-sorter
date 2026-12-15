@@ -3,8 +3,8 @@ import { keywordSearch } from './flow';
 import { pickAnchorImage } from './upload';
 import { SESSION_TOKEN, UPLOAD_TOKEN } from './canned';
 
-test.describe('session tokens', () => {
-  test('image mode: /analyze token flows into /fetch_initial X-Session-Token header; no numeric ids', async ({ page, mockApi }) => {
+test.describe('Session tokens', () => {
+  test('Reuse photo analysis session token for image search without numeric IDs', async ({ page, mockApi }) => {
     await page.goto('/');
     await pickAnchorImage(page);
     await page.getByRole('button', { name: 'Search Vinted' }).click();
@@ -21,7 +21,7 @@ test.describe('session tokens', () => {
     expect(mockApi.requestsTo('searchKeyword').length).toBe(0);
   });
 
-  test('keyword mode: /search_keyword mints its own token; no upload id in body', async ({ page, mockApi }) => {
+  test('Mint fresh session token for keyword search with no upload ID', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     const kw = mockApi.requestsTo('searchKeyword')[0];
     // keyword-only search mints a fresh session, so it sends no existing token header
@@ -37,7 +37,7 @@ test.describe('session tokens', () => {
     expect(mockApi.requestsTo('rerankBatch')[0].headers['x-session-token']).toBeDefined();
   });
 
-  test('every session-scoped request carries X-Session-Token', async ({ page, mockApi }) => {
+  test('Send session token header on every search, rating, and undo request', async ({ page, mockApi }) => {
     // image mode: /fetch_initial carries the header
     await page.goto('/');
     await pickAnchorImage(page);
@@ -58,7 +58,7 @@ test.describe('session tokens', () => {
     expect(mockApi.requestsTo('rerankBatch')[0].headers['x-session-token']).toBeDefined();
   });
 
-  test('401 -> session expired toast; no fake success', async ({ page, mockApi }) => {
+  test('Show session expired message on 401 unauthorized response', async ({ page, mockApi }) => {
     await mockApi.fail('fetchInitial', 401, { detail: 'invalid or revoked session token' });
     await page.goto('/');
     await pickAnchorImage(page);
@@ -67,7 +67,7 @@ test.describe('session tokens', () => {
     await expect(page.locator('.setup-screen')).toBeVisible();
   });
 
-  test('token is not echoed in URLs or query params', async ({ page, mockApi }) => {
+  test('Keep session token out of browser URLs and query parameters', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     for (const req of mockApi.requests) {
       expect(req.url).not.toContain(SESSION_TOKEN);

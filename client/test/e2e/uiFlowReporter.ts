@@ -1,25 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FullResult, Reporter, TestCase, TestResult, TestStep } from '@playwright/test/reporter';
+import type { FullResult, Reporter, Suite, TestCase, TestResult, TestStep } from '@playwright/test/reporter';
 import { safeSlug, testSlug, type RecordedApiCall, type StoryboardFrame, type UiFlowMeta } from './uiFlowRecorder';
-
-const SUITE_TITLES: Record<string, string> = {
-  smoke: 'Smoke',
-  setup: 'Setup & filters',
-  upload: 'Image upload',
-  'upload-lightbox': 'Upload lightbox',
-  keyword: 'Keyword search',
-  search: 'Initial search & edit',
-  'rating-undo': 'Rating & undo',
-  'trait-sheet': 'Trait sheet',
-  'style-strip': 'Style strip',
-  persistence: 'Persistence',
-  'session-tokens': 'Session tokens',
-  async: 'Async & races',
-  error: 'Error handling',
-  'keyboard-a11y': 'Keyboard & a11y',
-  mobile: 'Mobile viewport',
-};
 
 interface UiFlowEvent {
   src: string;
@@ -50,94 +32,27 @@ function sanitizeMermaid(text: string): string {
 }
 
 function humanizeSuite(stem: string): string {
-  if (SUITE_TITLES[stem]) return SUITE_TITLES[stem];
   const words = stem.replace(/[-_]+/g, ' ').trim();
   return words ? words[0].toUpperCase() + words.slice(1) : stem;
 }
 
-const FRIENDLY_TITLES: Record<string, string> = {
-  // Keyword & setup
-  'keyword hidden once image set + keyword present; keyword still sent': 'Hide keyword input once photo is analyzed (still sent for fallback)',
-  'keyword-only keeps field; keyword field visible': 'Show keyword input when searching without a photo',
-  'suggestions: "Keyword if image search fails"; chips selectable; stay visible; duplicates removed': 'Select fallback keyword suggestion chips without duplicates',
-  'Clear all resets filters': 'Clear all resets selected marketplace filters',
-  'filters always visible; filter body sent; Clear all resets': 'Configure marketplace filters on setup screen',
-  'invalid price cap blocked; missing keyword blocked; no request': 'Block search when price cap is invalid or keyword is missing',
-  'no photo -> keyword-only search; keyword typing; keyword-only keeps field': 'Start a keyword-only search without a photo',
-  'app boots on setup; headline; upload; keyword; filters; one Search Vinted; no mode tabs; no backend': 'Initial setup screen with upload, keyword, and filters',
-  // Upload & lightbox
-  'committed image picked via real input; real FileReader; original preserved': 'Upload a reference photo via file picker',
-  'drag & drop an image onto the tile (real DataTransfer)': 'Upload a reference photo via drag & drop',
-  're-picking the same file fires analysis again': 'Re-selecting the same reference photo re-runs analysis',
-  're-picking is disabled while analyzing': 'Disable replacing reference photo while analysis is running',
-  'rejects a non-image file: no /analyze, no preview, error surfaced': 'Reject non-image upload with an error message',
-  'rejects an empty image file': 'Reject empty image file upload',
-  'rejects an image over the 10 MB limit': 'Reject reference photo larger than 10 MB',
-  'Replace opens picker; drag & drop swaps image; view-only; no clear/remove': 'Replace reference photo via button or drag & drop',
-  'upload: analyzing -> suggested keywords + seeded category/colours; keyword auto-filled': 'Photo analysis suggests keywords and seeds category & colours',
-  'failed analysis keeps preview + shows error': 'Keep uploaded photo preview and show error if analysis fails',
-  'lightbox: View opens; dialog; close focused; Esc + backdrop; focus restored; original; no re-trigger': 'Open reference photo in full-size lightbox and close cleanly',
-  // Search
-  'Edit keeps results; Back to results without re-searching; new search resets + fresh query_id': 'Edit search filters or return to previous results',
-  'empty state; Edit search; Clear filters': 'Empty results screen offers Edit search and Clear filters',
-  'filters sent correctly': 'Selected marketplace filters are sent with search',
-  'loading screen shown while scraping': 'Show loading state while searching Vinted',
-  'results: N results for keyword; Edit; grid; open card': 'Browse results grid and open an item card',
-  'keyword mode -> POST /search_keyword, no upload; image mode -> POST /fetch_initial + X-Session-Token': 'Route keyword searches and photo searches to their respective endpoints',
-  'request failure -> setup + error toast': 'Return to setup screen with error toast when search fails',
-  // Rating, undo, trait sheet, style strip
-  'Less like this -> one rerank': 'Rate an item "Less like this" to rerank results',
-  'More like this -> one rerank; sheet closes; order updates; busy': 'Rate an item "More like this" to rerank results',
-  'background fetch_more on 2nd rating; 3rd rerank refreshes with new results': 'Prefetch more results in the background and surface them on the next rating',
-  'failed background fetch_more never blocks or breaks a rating': 'Ignore background fetch-more errors without blocking or breaking ratings',
-  'Undo: preview -> confirm/cancel -> undo request -> rerank no fetch -> one slot returned': 'Undo the last rating with confirmation preview',
-  'feedback/last 404 safe; no undo when none': 'Disable Undo button when no ratings have been made yet',
-  'applied picks restored on reopen': 'Previously applied trait picks stay selected when reopening item',
-  'immediate More like this / Less like this closes sheet; one request': 'Quick More/Less rating from item sheet closes and reranks',
-  'Trait axes debug; radar; axes unavailable without blocking': 'Inspect trait-axis debug radar inside item sheet',
-  'trait table; Less/More similar per trait; queued until Done; one batched request': 'Adjust physical traits and apply them together on Done',
-  'opens with GET /trait-profile; dialog; focus in + returned; close; Esc + scrim': 'Open item trait sheet dialog and restore focus on close',
-  'presets; aesthetic not undoable; remove token untoggles': 'Apply suggested style presets and remove active style pills',
-  'type phrase + Enter; immediate rerank; active token; not undoable': 'Type a custom style phrase to immediately rerank results',
-  // Async & races
-  'analyzing in-progress; single-flight; disabled; then settles': 'Show analyzing state and prevent duplicate actions until ready',
-  'late upload does not overwrite keyword session / no race': 'Ignore late photo analysis if user already started keyword search',
-  'loading screen while scraping; results when ready': 'Transition from loading screen to results grid once ready',
-  'reranking busy; cards disabled; settles': 'Disable item cards while reranking until results settle',
-  // Error handling
-  'GET /feedback/last 404 safe; profile failure non-blocking': 'Handle missing undo history and trait-profile errors gracefully',
-  'image search failure -> setup + toast': 'Return to setup with error toast if image search fails',
-  'POST /analyze failure -> toast + preview kept; retry works': 'Show error toast if photo analysis fails and allow retry',
-  'rating failure -> toast; REQUEST_FAILED; not a false success': 'Show error toast if rating fails without faking success',
-  'search failure -> setup + toast; dismiss clears': 'Show dismissible error toast when search fails',
-  'undo failure -> reopens confirmation': 'Reopen undo confirmation with error if undo request fails',
-  // Persistence
-  'keyword, sizes, price, conditions persisted + restored on reload': 'Restore keyword and marketplace filters after page reload',
-  'localStorage cleared -> clean setup; seeded storage restores filters': 'Start clean when storage is empty and restore saved filters',
-  'results, query_id, picks, undo NOT persisted; mode not persisted': 'Do not persist results, ratings, or search mode across reloads',
-  // Session tokens & security
-  '401 -> session expired toast; no fake success': 'Show session expired message on 401 unauthorized response',
-  'every session-scoped request carries X-Session-Token': 'Send session token header on every search, rating, and undo request',
-  'image mode: /analyze token flows into /fetch_initial X-Session-Token header; no numeric ids': 'Reuse photo analysis session token for image search without numeric IDs',
-  'keyword mode: /search_keyword mints its own token; no upload id in body': 'Mint fresh session token for keyword search with no upload ID',
-  'token is not echoed in URLs or query params': 'Keep session token out of browser URLs and query parameters',
-  // Keyboard & accessibility
-  'anchor lightbox keyboard: Enter opens; close focused; Esc closes; focus restored': 'Open and close reference photo lightbox using keyboard only',
-  'error toast role=alert + Dismiss; aria-live status': 'Announce error toasts and status updates to screen readers',
-  'focus trap: Tab stays inside lightbox; Shift+Tab wraps': 'Trap Tab and Shift+Tab keyboard focus inside photo lightbox',
-  'keyboard search: type keyword, Tab to Search Vinted, Enter submits': 'Complete a keyword search using keyboard only',
-  'keyword input has an explicit accessible name': 'Provide accessible label for keyword input field',
-  'keyword suggestion chips are real buttons (keyboard + aria-pressed)': 'Navigate and toggle keyword suggestion chips via keyboard',
-  'real buttons: conditions/sizes/colours aria-pressed; disabled semantics': 'Expose filter chips as accessible toggle buttons',
-  'trait sheet keyboard: focus in; Esc closes; focus returned; aria-pressed + aria-expanded': 'Operate item trait sheet dialog using keyboard only',
-  // Mobile
-  'mobile upload + lightbox': 'Upload reference photo and open lightbox on mobile viewport',
-  'small viewport; reference-row wraps; filters; upload; keyword': 'Wrap reference photo, suggestions, and filters cleanly on mobile',
-  'touch search; results; open card sheet; rate; status reachable': 'Search, open item sheet, and rate items on mobile touch screen',
-};
+function extractSuiteTitle(test: TestCase, fileBase: string): string {
+  const filePath = test.location.file;
+  const fileName = path.basename(filePath);
+  let cur: Suite | undefined = test.parent;
+  while (cur) {
+    if (cur.type === 'describe') {
+      const title = cur.title.trim();
+      if (title && title !== fileName && title !== filePath) {
+        return title;
+      }
+    }
+    cur = cur.parent;
+  }
+  return humanizeSuite(fileBase);
+}
 
 function humanizeFlowTitle(rawTitle: string): string {
-  if (FRIENDLY_TITLES[rawTitle]) return FRIENDLY_TITLES[rawTitle];
   const cleaned = rawTitle
     .replace(/\s*->\s*/g, ' → ')
     .replace(/\s*\(real [^)]+\)/gi, '')
@@ -154,7 +69,12 @@ function classifyUiFlow(suite: string, title: string): string {
   if (suite === 'mobile' || lower.includes('mobile') || lower.includes('viewport')) {
     return 'mobile';
   }
-  if (suite === 'session-tokens' || lower.includes('x-session-token') || lower.includes('isolated')) {
+  if (
+    suite === 'session-tokens'
+    || lower.includes('x-session-token')
+    || lower.includes('session token')
+    || lower.includes('isolated')
+  ) {
     return 'security';
   }
   if (suite === 'persistence' || lower.includes('reload') || lower.includes('persist')) {
@@ -167,7 +87,7 @@ function classifyUiFlow(suite: string, title: string): string {
     lower.includes('404')
     || lower.includes('422')
     || lower.includes('reject')
-    || lower.includes('disabled')
+    || lower.includes('disable')
     || lower.includes('blocked')
     || lower.includes('invalid')
   ) {
@@ -176,6 +96,7 @@ function classifyUiFlow(suite: string, title: string): string {
   if (
     suite === 'error'
     || lower.includes('failure')
+    || lower.includes('fails')
     || lower.includes('failed analysis')
     || lower.includes('500')
     || lower.includes('502')
@@ -308,7 +229,7 @@ class UiFlowReporter implements Reporter {
     this.collected.set(id, {
       id,
       suite,
-      suiteTitle: humanizeSuite(fileBase),
+      suiteTitle: extractSuiteTitle(test, fileBase),
       name,
       title: humanizeFlowTitle(test.title),
       category: classifyUiFlow(fileBase, test.title),

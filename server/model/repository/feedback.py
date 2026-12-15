@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 
 from dtos import RerankFeedback
 
@@ -28,8 +29,29 @@ def insert_feedback_for_query(
                 """,
                 (query_id, item_url, feedback_type, concept, aesthetic),
             )
-        except Exception as e:
-            logger.warning("Could not insert feedback: %s", e)
+        except Exception:
+            logger.exception("Could not insert feedback for query %s", query_id)
+            raise
+
+
+def insert_feedback_batch_for_query(query_id: int, events: Sequence[RerankFeedback]) -> None:
+    """Insert a batch of feedback events atomically in a single SQLite transaction."""
+    if not events:
+        return
+    rows = [(query_id, e.item_url, e.feedback_type, e.concept, e.aesthetic) for e in events]
+    with db_connection() as conn:
+        cursor = conn.cursor()
+        try:
+            cursor.executemany(
+                """
+                INSERT INTO rerank_feedback (query_id, upload_id, item_url, feedback_type, concept, aesthetic)
+                VALUES (?, NULL, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+        except Exception:
+            logger.exception("Could not insert feedback batch for query %s", query_id)
+            raise
 
 
 def insert_rerank_feedback(

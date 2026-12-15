@@ -8,6 +8,7 @@ module stays intact as the fallback if image uploads stop working, and for
 import logging
 import os
 import re
+from urllib.parse import quote_plus
 
 from bs4 import BeautifulSoup
 from curl_cffi import requests
@@ -21,6 +22,9 @@ logger = logging.getLogger(__name__)
 # Overridable for the hermetic E2E stub server; defaults to production Vinted.
 VINTED_HOST = os.getenv("RS_VINTED_HOST", "https://www.vinted.co.uk")
 
+# Match any Vinted CDN image host (e.g. images1.vinted.net, images2.vinted.net, images.vinted.net).
+_VINTED_IMAGE_URL = re.compile(r"^(?:https?:)?//(?:[a-z0-9-]+\.)*vinted\.net/", re.IGNORECASE)
+
 
 def build_query_params(request, include_keyword: bool = True) -> str:
     """Translate a fetch_initial request into Vinted catalog query params.
@@ -28,7 +32,7 @@ def build_query_params(request, include_keyword: bool = True) -> str:
     ``include_keyword=False`` omits ``search_text`` for the native image route,
     which ranks by the uploaded photo instead of a keyword.
     """
-    keyword = request.keyword.replace(" ", "+")
+    keyword = quote_plus(str(request.keyword))
     from service.static.CONSTANTS import COLOUR_MAP, VINTED_CATEGORY_MAP
 
     catalog_id = VINTED_CATEGORY_MAP.get(request.selectedCategory, "")
@@ -44,18 +48,19 @@ def build_query_params(request, include_keyword: bool = True) -> str:
     if include_keyword:
         params.append(f"search_text={keyword}")
     if catalog_id:
-        params.append(f"catalog[]={catalog_id}")
+        params.append(f"catalog[]={quote_plus(str(catalog_id))}")
     for c_id in colour_ids:
-        params.append(f"color_ids[]={c_id}")
+        params.append(f"color_ids[]={quote_plus(str(c_id))}")
     if request.selectedSizes:
         for size_id in request.selectedSizes.split(","):
-            params.append(f"size_ids[]={size_id}")
+            if size_id:
+                params.append(f"size_ids[]={quote_plus(size_id)}")
     if request.maxPrice:
-        params.extend((f"price_to={request.maxPrice}", "currency=GBP"))
+        params.extend((f"price_to={quote_plus(str(request.maxPrice))}", "currency=GBP"))
     if request.selectedConditions:
         for cid in request.selectedConditions.split(","):
             if cid:
-                params.append(f"status_ids[]={cid}")
+                params.append(f"status_ids[]={quote_plus(cid)}")
     return "&".join(params)
 
 
@@ -97,14 +102,15 @@ def scrape_vinted_pool(query_params: str) -> list[SearchItem]:
                 href = link_tag["href"]
                 title = img_tag.get("alt", "Secondhand Item")
 
-                if img_url and "images1.vinted.net" in img_url:
+                if img_url and _VINTED_IMAGE_URL.search(img_url):
+                    normalised_img_url = f"https:{img_url}" if img_url.startswith("//") else img_url
                     full_href = href if href.startswith("http") else f"{VINTED_HOST}{href}"
 
                     if full_href in seen_urls:
                         continue
 
                     seen_urls.add(full_href)
-                    items_pool.append(SearchItem(title=title, url=full_href, image_url=img_url))
+                    items_pool.append(SearchItem(title=title, url=full_href, image_url=normalised_img_url))
             if len(items_pool) >= 150:
                 break
 

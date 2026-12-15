@@ -1,8 +1,8 @@
 import { test, expect } from './fixtures';
 import { pickAnchorImage } from './upload';
 
-test.describe('Step 6: upload seeding + anchor-image lightbox', () => {
-  test('upload: analyzing -> suggested keywords + seeded category/colours; keyword auto-filled', async ({ page }) => {
+test.describe('Upload lightbox', () => {
+  test('Photo analysis suggests keywords and seeds category & colours', async ({ page }) => {
     await page.goto('/');
     await pickAnchorImage(page);
     await expect(page.locator('.keyword-suggestions .keyword-chip').first()).toBeVisible();
@@ -13,7 +13,7 @@ test.describe('Step 6: upload seeding + anchor-image lightbox', () => {
     await expect(page.getByRole('button', { name: 'Blue', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('failed analysis keeps preview + shows error', async ({ page, mockApi }) => {
+  test('Keep uploaded photo preview and show error if analysis fails', async ({ page, mockApi }) => {
     await page.goto('/');
     await mockApi.fail('analyze', 500, { detail: 'analysis crashed' });
     await pickAnchorImage(page);
@@ -21,7 +21,7 @@ test.describe('Step 6: upload seeding + anchor-image lightbox', () => {
     await expect(page.getByRole('alert')).toContainText('analysis crashed');
   });
 
-  test('lightbox: View opens; dialog; close focused; Esc + backdrop; focus restored; original; no re-trigger', async ({ page, mockApi }) => {
+  test('Open reference photo in full-size lightbox and close cleanly', async ({ page, mockApi }) => {
     await page.goto('/');
     await pickAnchorImage(page);
     const analyzeBefore = mockApi.requestsTo('analyze').length;
@@ -54,7 +54,7 @@ test.describe('Step 6: upload seeding + anchor-image lightbox', () => {
     await expect(dialog).toHaveCount(0);
   });
 
-  test('Replace opens picker; drag & drop swaps image; view-only; no clear/remove', async ({ page }) => {
+  test('Replace reference photo via button or drag & drop', async ({ page }) => {
     await page.goto('/');
     await pickAnchorImage(page);
     await expect(page.locator('.upload-image-set')).toBeVisible();

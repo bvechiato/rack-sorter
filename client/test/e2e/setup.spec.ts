@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 
-test.describe('Step 6: setup', () => {
-  test('no photo -> keyword-only search; keyword typing; keyword-only keeps field', async ({ page, mockApi }) => {
+test.describe('Setup & filters', () => {
+  test('Start a keyword-only search without a photo', async ({ page, mockApi }) => {
     await page.goto('/');
     await expect(page.locator('.keyword-wrapper input')).toBeVisible();
     await page.locator('.keyword-wrapper input').fill('striped');
@@ -13,7 +13,7 @@ test.describe('Step 6: setup', () => {
     expect((mockApi.requestsTo('searchKeyword')[0].body as Record<string, unknown>).keyword).toBe('striped');
   });
 
-  test('filters always visible; filter body sent; Clear all resets', async ({ page, mockApi }) => {
+  test('Configure marketplace filters on setup screen', async ({ page, mockApi }) => {
     await page.goto('/');
     await expect(page.getByRole('region', { name: 'Search filters' })).toBeVisible();
 
@@ -34,7 +34,7 @@ test.describe('Step 6: setup', () => {
     expect(body.selectedConditions).toContain('3');
   });
 
-  test('invalid price cap blocked; missing keyword blocked; no request', async ({ page, mockApi }) => {
+  test('Block search when price cap is invalid or keyword is missing', async ({ page, mockApi }) => {
     await page.goto('/');
     await page.locator('.keyword-wrapper input').fill('striped');
     await page.getByLabel('Max price').fill('-1');
@@ -49,7 +49,7 @@ test.describe('Step 6: setup', () => {
     expect(mockApi.requestsTo('searchKeyword').length).toBe(0);
   });
 
-  test('Clear all resets filters', async ({ page }) => {
+  test('Clear all resets selected marketplace filters', async ({ page }) => {
     await page.goto('/');
     await page.getByLabel('Max price').fill('42');
     await page.getByRole('button', { name: 'M', exact: true }).click();

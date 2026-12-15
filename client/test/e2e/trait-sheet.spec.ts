@@ -1,8 +1,8 @@
 import { test, expect } from './fixtures';
 import { keywordSearch, openFirstCard } from './flow';
 
-test.describe('Step 6: trait sheet', () => {
-  test('opens with GET /trait-profile; dialog; focus in + returned; close; Esc + scrim', async ({ page, mockApi }) => {
+test.describe('Trait sheet', () => {
+  test('Open item trait sheet dialog and restore focus on close', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     const trigger = page.locator('.product-card').first();
     await trigger.click();
@@ -30,7 +30,7 @@ test.describe('Step 6: trait sheet', () => {
     await expect(dialog).toHaveCount(0);
   });
 
-  test('trait table; Less/More similar per trait; queued until Done; one batched request', async ({ page, mockApi }) => {
+  test('Adjust physical traits and apply them together on Done', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await openFirstCard(page);
 
@@ -57,7 +57,7 @@ test.describe('Step 6: trait sheet', () => {
     await expect(page.locator('.trait-sheet')).toHaveCount(0);
   });
 
-  test('applied picks restored on reopen', async ({ page, mockApi }) => {
+  test('Previously applied trait picks stay selected when reopening item', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     const first = page.locator('.product-card').first();
     const title = (await first.locator('.product-title').textContent())?.trim() ?? '';
@@ -72,7 +72,7 @@ test.describe('Step 6: trait sheet', () => {
     await expect(page.getByRole('button', { name: 'More similar sleeves' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('immediate More like this / Less like this closes sheet; one request', async ({ page, mockApi }) => {
+  test('Quick More/Less rating from item sheet closes and reranks', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await openFirstCard(page);
     await page.getByRole('button', { name: 'More like this' }).click();
@@ -80,7 +80,7 @@ test.describe('Step 6: trait sheet', () => {
     await expect.poll(() => mockApi.requestsTo('rerankBatch').length).toBe(1);
   });
 
-  test('Trait axes debug; radar; axes unavailable without blocking', async ({ page }) => {
+  test('Inspect trait-axis debug radar inside item sheet', async ({ page }) => {
     await keywordSearch(page, 'striped');
     await openFirstCard(page);
     const toggle = page.getByRole('button', { name: /Trait axes/ });

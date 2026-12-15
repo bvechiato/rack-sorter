@@ -1,5 +1,6 @@
 import io
 import logging
+import threading
 
 import numpy as np
 import torch
@@ -16,19 +17,28 @@ logger = logging.getLogger(__name__)
 model = None
 processor = None
 
+_clip_model_lock = threading.Lock()
+_clip_processor_lock = threading.Lock()
+_concept_embeddings_lock = threading.Lock()
+_text_embeddings_cache_lock = threading.Lock()
+
 
 def get_clip_model():
     global model
     if model is None:
-        model = CLIPModel.from_pretrained(MODEL_ID)
-        logger.debug("Initialised local CLIP model for item classification and feedback")
+        with _clip_model_lock:
+            if model is None:
+                model = CLIPModel.from_pretrained(MODEL_ID)
+                logger.debug("Initialised local CLIP model for item classification and feedback")
     return model
 
 
 def get_clip_processor():
     global processor
     if processor is None:
-        processor = CLIPProcessor.from_pretrained(MODEL_ID)
+        with _clip_processor_lock:
+            if processor is None:
+                processor = CLIPProcessor.from_pretrained(MODEL_ID)
     return processor
 
 
@@ -42,7 +52,8 @@ _text_embeddings_cache: dict[tuple[str, ...], np.ndarray] = {}
 def get_text_embeddings(texts: list[str]) -> np.ndarray:
     """Normalised FashionCLIP text vectors, cached by the exact label tuple."""
     key = tuple(texts)
-    cached = _text_embeddings_cache.get(key)
+    with _text_embeddings_cache_lock:
+        cached = _text_embeddings_cache.get(key)
     if cached is not None:
         return cached
     proc = get_clip_processor()
@@ -52,9 +63,10 @@ def get_text_embeddings(texts: list[str]) -> np.ndarray:
         text_features = mdl.get_text_features(**inputs)
         text_features = text_features / text_features.norm(dim=-1, keepdim=True)
     vectors = text_features.numpy()
-    if len(_text_embeddings_cache) > 512:
-        _text_embeddings_cache.clear()
-    _text_embeddings_cache[key] = vectors
+    with _text_embeddings_cache_lock:
+        if len(_text_embeddings_cache) > 512:
+            _text_embeddings_cache.clear()
+        _text_embeddings_cache[key] = vectors
     return vectors
 
 
@@ -70,7 +82,9 @@ _concept_embeddings = None
 def get_concept_embeddings() -> np.ndarray:
     global _concept_embeddings
     if _concept_embeddings is None:
-        _concept_embeddings = precompute_concept_embeddings(CONCEPT_VOCABULARY)
+        with _concept_embeddings_lock:
+            if _concept_embeddings is None:
+                _concept_embeddings = precompute_concept_embeddings(CONCEPT_VOCABULARY)
     return _concept_embeddings
 
 

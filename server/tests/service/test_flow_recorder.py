@@ -97,6 +97,8 @@ def test_collector_writes_mmd_files_and_manifest(tmp_path):
         nodeid="tests/e2e/test_analyze_journey.py::test_analyze_requires_a_file",
         docstring="Rejects missing file.",
         recorder=rec,
+        suite_title="Analyze",
+        title="Reject photo analysis request when no file is uploaded",
     )
     manifest_path = collector.write()
 
@@ -105,11 +107,12 @@ def test_collector_writes_mmd_files_and_manifest(tmp_path):
     assert manifest["kind"] == "backend-e2e"
     assert manifest["suite_count"] == 1
     assert manifest["flow_count"] == 1
+    assert manifest["suites"][0]["title"] == "Analyze"
     flow = manifest["suites"][0]["flows"][0]
     assert flow["title"] == "Reject photo analysis request when no file is uploaded"
     assert (tmp_path / flow["mmd_path"]).exists()
     assert humanize_test_name("test_undo_removes_last") == "Undo removes last"
-    assert humanize_suite_name("test_search_journeys") == "Initial search"
+    assert humanize_suite_name("test_search_journeys") == "Search journeys"
 
 
 def test_build_stages_marks_leading_setup_requests_for_feedback_suite():
@@ -121,9 +124,9 @@ def test_build_stages_marks_leading_setup_requests_for_feedback_suite():
     rec.record("Client", "FastAPI", "POST /undo_feedback")
     rec.record("FastAPI", "Client", "200 (5 items)", dashed=True)
 
-    stages = build_stages(rec.snapshot_events(), "test_feedback_journeys")
+    stages = build_stages(rec.snapshot_events(), setup_paths={"/analyze", "/fetch_initial", "/search_keyword"})
     assert [s["is_setup"] for s in stages] == [True, True, False]
     assert stages[2]["label"] == "POST /undo_feedback"
 
-    analyze_stages = build_stages(rec.snapshot_events(), "test_analyze_journey")
+    analyze_stages = build_stages(rec.snapshot_events())
     assert [s["is_setup"] for s in analyze_stages] == [False, False, False]

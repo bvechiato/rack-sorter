@@ -1,5 +1,10 @@
 """E2E: feedback, paging, undo and trait-profile journeys through the real app stack."""
 
+from tests.e2e.flow_recorder import flow_title
+
+SUITE_TITLE = "Feedback, paging & undo"
+SETUP_PATHS = {"/analyze", "/fetch_initial", "/search_keyword"}
+
 KEYWORD_FIELDS = {
     "keyword": "blue dress",
     "selectedSizes": "",
@@ -34,6 +39,7 @@ def _fetch_more(client, token):
     return client.post("/fetch_more", headers={"X-Session-Token": token})
 
 
+@flow_title("Rating an item saves feedback and reranks results")
 def test_rerank_persists_feedback_and_returns_the_reranked_pool(client, db, vinted, fake_ml, png_bytes):
     token, urls = _native_session(client, png_bytes)
 
@@ -47,6 +53,7 @@ def test_rerank_persists_feedback_and_returns_the_reranked_pool(client, db, vint
     assert feedback == [(urls[0], "MORE", None, None)]
 
 
+@flow_title("Trait adjustment steers results along physical trait lane")
 def test_trait_feedback_runs_the_trait_lane(client, db, vinted, fake_ml, png_bytes):
     token, urls = _native_session(client, png_bytes)
 
@@ -56,6 +63,7 @@ def test_trait_feedback_runs_the_trait_lane(client, db, vinted, fake_ml, png_byt
     assert db("SELECT concept FROM rerank_feedback WHERE query_id = 1")[0][0] == "fit"
 
 
+@flow_title("Fetch-more reuses initial pool first, then loads pages 2–4")
 def test_first_fetch_more_reuses_the_pool_then_pages_two_to_four(client, db, vinted, fake_ml, png_bytes):
     token, urls = _native_session(client, png_bytes)
 
@@ -97,6 +105,7 @@ def test_first_fetch_more_reuses_the_pool_then_pages_two_to_four(client, db, vin
     assert pages == [["2"], ["3"], ["4"]]
 
 
+@flow_title("Undo removes last rating and reranks without fetching")
 def test_undo_removes_the_last_event_without_fetching(client, db, vinted, fake_ml, png_bytes):
     token, urls = _native_session(client, png_bytes)
     _rerank(client, token, urls[0])
@@ -113,6 +122,7 @@ def test_undo_removes_the_last_event_without_fetching(client, db, vinted, fake_m
     assert again.status_code == 404
 
 
+@flow_title("Preview most recent rating for undo")
 def test_feedback_last_previews_the_most_recent_event(client, vinted, fake_ml, png_bytes):
     token, urls = _native_session(client, png_bytes)
 
@@ -132,6 +142,7 @@ def test_feedback_last_previews_the_most_recent_event(client, vinted, fake_ml, p
     assert after.json() == {"item_url": urls[0], "feedback_type": "MORE", "concept": None, "aesthetic": "flowy"}
 
 
+@flow_title("Load trait-axis debug radar for pool and item")
 def test_trait_profile_returns_pool_axes(client, vinted, fake_ml, png_bytes):
     token, urls = _native_session(client, png_bytes)
 
@@ -148,6 +159,7 @@ def test_trait_profile_returns_pool_axes(client, vinted, fake_ml, png_bytes):
     assert with_item.json()["item"] is not None
 
 
+@flow_title("Isolate ratings and undo history between different sessions")
 def test_tokens_are_isolated_between_sessions(client, db, vinted, fake_ml):
     first = client.post("/search_keyword", json=KEYWORD_FIELDS).json()["token"]
     second = client.post("/search_keyword", json=KEYWORD_FIELDS).json()["token"]

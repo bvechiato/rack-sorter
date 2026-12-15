@@ -38,7 +38,7 @@ def rerank(
 
     items = list(previous_results)
     anchor_embedding = visual_anchor(upload_id, items)
-    intent_vector = build_intent_vector(anchor_embedding, image_fb)
+    intent_vector = build_intent_vector(anchor_embedding, image_fb, items=items)
     logger.debug("Intent vector created")
     items_with_base_scores = compute_base_visual_scores(items, intent_vector)
     logger.debug("Generic image feedback computed")

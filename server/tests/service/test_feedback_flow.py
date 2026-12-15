@@ -52,7 +52,7 @@ def test_undo_raises_when_no_feedback_to_delete(monkeypatch):
 def test_apply_feedback_returns_ranked_pool_without_fetching(monkeypatch):
     inserted = MagicMock()
     fetch_more = MagicMock()
-    monkeypatch.setattr(mod, "insert_feedback_for_query", inserted)
+    monkeypatch.setattr(mod, "insert_feedback_batch_for_query", inserted)
     monkeypatch.setattr(mod, "fetch_more_for_query", fetch_more)
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: {_item("a")})
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
@@ -72,18 +72,18 @@ def test_apply_feedback_returns_ranked_pool_without_fetching(monkeypatch):
 
 
 def test_first_native_fetch_more_reuses_the_pool(monkeypatch):
-    monkeypatch.setattr(mod, "should_skip_first_fetch", MagicMock(return_value=True))
-    fetch_more = MagicMock()
+    fetch_more = MagicMock(return_value=FetchMoreResult(added=0, exhausted=False))
     monkeypatch.setattr(mod, "fetch_more_for_query", fetch_more)
+    schedule = MagicMock()
 
-    result = mod.fetch_more_pool(7)
+    result = mod.fetch_more_pool(7, schedule_clip_backfill=schedule)
 
-    fetch_more.assert_not_called()
+    fetch_more.assert_called_once_with(7, respect_first_skip=True)
+    schedule.assert_not_called()
     assert result == FetchMoreResult(added=0, exhausted=False)
 
 
 def test_fetch_more_pool_fetches_a_page_and_schedules_clip_backfill(monkeypatch):
-    monkeypatch.setattr(mod, "should_skip_first_fetch", MagicMock(return_value=False))
     monkeypatch.setattr(
         mod,
         "fetch_more_for_query",
@@ -98,7 +98,6 @@ def test_fetch_more_pool_fetches_a_page_and_schedules_clip_backfill(monkeypatch)
 
 
 def test_fetch_more_pool_is_fail_soft_on_upstream_errors(monkeypatch):
-    monkeypatch.setattr(mod, "should_skip_first_fetch", MagicMock(return_value=False))
     monkeypatch.setattr(mod, "fetch_more_for_query", MagicMock(side_effect=RuntimeError("vinted 503")))
     schedule = MagicMock()
 
@@ -110,7 +109,7 @@ def test_fetch_more_pool_is_fail_soft_on_upstream_errors(monkeypatch):
 
 def test_keyword_feedback_caps_the_response_but_reranks_the_full_pool(monkeypatch):
     _stub_query(monkeypatch, params="search_text=blue+dress")
-    monkeypatch.setattr(mod, "insert_feedback_for_query", MagicMock())
+    monkeypatch.setattr(mod, "insert_feedback_batch_for_query", MagicMock())
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: [])
     items = [_item(f"u{n}") for n in range(30)]
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: items)
@@ -139,11 +138,10 @@ def test_feedback_and_undo_are_keyed_by_query_not_upload(monkeypatch):
     fetch_more = MagicMock(return_value=FetchMoreResult(added=1, exhausted=False))
     seen = {}
 
-    monkeypatch.setattr(mod, "insert_feedback_for_query", insert)
+    monkeypatch.setattr(mod, "insert_feedback_batch_for_query", insert)
     monkeypatch.setattr(mod, "get_feedback_for_query", lambda query_id: seen.setdefault("history", []))
     monkeypatch.setattr(mod, "get_results_by_query_id", lambda query_id: seen.setdefault("items", [_item("a")]))
     monkeypatch.setattr(mod, "delete_last_feedback_for_query", delete)
-    monkeypatch.setattr(mod, "should_skip_first_fetch", lambda query_id: seen.update(skip=query_id) or False)
     monkeypatch.setattr(mod, "fetch_more_for_query", fetch_more)
 
     def capture_rerank(items, fb, query_id, upload_id=None):

@@ -46,13 +46,24 @@ class NativePage:
     total_pages: int | None = None
 
 
+def _close_session(session: requests.Session) -> None:
+    """Close a curl_cffi session if it exposes ``close()`` (test fakes may omit it)."""
+    close = getattr(session, "close", None)
+    if callable(close):
+        close()
+
+
 def _guest_session() -> requests.Session:
     """Mint anonymous cookies with a homepage GET; the upload and catalog need them."""
     session: requests.Session = requests.Session()
-    throttle()
-    response = session.get(f"{VINTED_HOST}/", impersonate=IMPERSONATE, timeout=TIMEOUT)
-    if response.status_code != 200:
-        raise NativeSearchError(f"Vinted guest session failed ({response.status_code})")
+    try:
+        throttle()
+        response = session.get(f"{VINTED_HOST}/", impersonate=IMPERSONATE, timeout=TIMEOUT)
+        if response.status_code != 200:
+            raise NativeSearchError(f"Vinted guest session failed ({response.status_code})")
+    except BaseException:
+        _close_session(session)
+        raise
     return session
 
 
@@ -60,54 +71,60 @@ def upload_query_image(image_bytes: bytes, content_type: str = "image/jpeg") -> 
     """Upload the reference photo and return its ``search_by_image_id``."""
     extension = {"image/png": "png", "image/webp": "webp"}.get(content_type, "jpg")
     session = _guest_session()
-    # curl_cffi has no requests-style `files=`; it uses a CurlMime that must be closed.
-    multipart = curl_cffi.CurlMime()
-    multipart.addpart(
-        name="stream",
-        filename=f"search-by-image-crop.{extension}",
-        content_type=content_type,
-        data=image_bytes,
-    )
     try:
-        throttle()
-        response = session.post(
-            f"{API_HOST}{UPLOAD_PATH}",
-            headers={"Platform": "web", "X-Next-App": "marketplace-web", "Locale": "en-GB"},
-            multipart=multipart,
-            data={"photo_type": "query_image"},
-            impersonate=IMPERSONATE,
-            timeout=TIMEOUT,
+        # curl_cffi has no requests-style `files=`; it uses a CurlMime that must be closed.
+        multipart = curl_cffi.CurlMime()
+        multipart.addpart(
+            name="stream",
+            filename=f"search-by-image-crop.{extension}",
+            content_type=content_type,
+            data=image_bytes,
         )
+        try:
+            throttle()
+            response = session.post(
+                f"{API_HOST}{UPLOAD_PATH}",
+                headers={"Platform": "web", "X-Next-App": "marketplace-web", "Locale": "en-GB"},
+                multipart=multipart,
+                data={"photo_type": "query_image"},
+                impersonate=IMPERSONATE,
+                timeout=TIMEOUT,
+            )
+        finally:
+            multipart.close()
+        if response.status_code != 200:
+            raise NativeSearchError(f"Vinted query-image upload failed ({response.status_code})")
+        try:
+            image_id = response.json()["id"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise NativeSearchError("Vinted upload response had no image id") from exc
+        if not image_id:
+            raise NativeSearchError("Vinted upload response had no image id")
+        return image_id
     finally:
-        multipart.close()
-    if response.status_code != 200:
-        raise NativeSearchError(f"Vinted query-image upload failed ({response.status_code})")
-    try:
-        image_id = response.json()["id"]
-    except (ValueError, KeyError, TypeError) as exc:
-        raise NativeSearchError("Vinted upload response had no image id") from exc
-    if not image_id:
-        raise NativeSearchError("Vinted upload response had no image id")
-    return image_id
+        _close_session(session)
 
 
 def fetch_image_search_page(params: str) -> NativePage:
     """Fetch one catalog page of image-search results and parse its RSC payload."""
     session = _guest_session()
-    throttle()
-    response = session.get(
-        f"{VINTED_HOST}{CATALOG_PATH}?{params}",
-        headers={"Accept-Language": "en-GB,en;q=0.9"},
-        impersonate=IMPERSONATE,
-        timeout=TIMEOUT,
-    )
-    if response.status_code != 200:
-        raise NativeSearchError(f"Vinted image-search catalog failed ({response.status_code})")
+    try:
+        throttle()
+        response = session.get(
+            f"{VINTED_HOST}{CATALOG_PATH}?{params}",
+            headers={"Accept-Language": "en-GB,en;q=0.9"},
+            impersonate=IMPERSONATE,
+            timeout=TIMEOUT,
+        )
+        if response.status_code != 200:
+            raise NativeSearchError(f"Vinted image-search catalog failed ({response.status_code})")
 
-    page = parse_catalog_html(response.text)
-    if not page.items:
-        raise NativeSearchError("Vinted image-search catalog contained no usable items")
-    return page
+        page = parse_catalog_html(response.text)
+        if not page.items:
+            raise NativeSearchError("Vinted image-search catalog contained no usable items")
+        return page
+    finally:
+        _close_session(session)
 
 
 def parse_catalog_html(html: str) -> NativePage:

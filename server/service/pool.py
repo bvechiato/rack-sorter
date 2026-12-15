@@ -10,6 +10,7 @@ must never block or break a rating.
 import logging
 import threading
 from collections.abc import Collection
+from contextlib import contextmanager
 
 from dtos import FetchMoreResult, SearchItem
 from model.repository.query import get_query_by_id
@@ -28,13 +29,28 @@ MAX_PAGE = 4
 
 # Page state lives in the sessions table so it survives a restart. The lock is
 # still per query and in-process: the app remains single-process (#73).
-_locks: dict[int, threading.Lock] = {}
+# Entries are refcounted and removed automatically once no caller holds or waits on them.
+_locks: dict[int, tuple[threading.Lock, int]] = {}
 _locks_guard = threading.Lock()
 
 
-def _lock_for(query_id: int) -> threading.Lock:
+@contextmanager
+def _query_lock(query_id: int, *, blocking: bool = True):
     with _locks_guard:
-        return _locks.setdefault(query_id, threading.Lock())
+        lock, refs = _locks.get(query_id, (threading.Lock(), 0))
+        _locks[query_id] = (lock, refs + 1)
+    acquired = lock.acquire(blocking=blocking)
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            lock.release()
+        with _locks_guard:
+            cur_lock, cur_refs = _locks[query_id]
+            if cur_refs <= 1:
+                _locks.pop(query_id, None)
+            else:
+                _locks[query_id] = (cur_lock, cur_refs - 1)
 
 
 def reset_page_cursor(query_id: int) -> None:
@@ -42,18 +58,8 @@ def reset_page_cursor(query_id: int) -> None:
     set_page_state_for_query_id(query_id, 1, False)
 
 
-def should_skip_first_fetch(query_id: int) -> bool:
-    """Consume the one free rerank for a native query; keyword queries never skip.
-
-    The client still resets its cadence counter for that tap, so the next third tap
-    fetches page 2 as usual.
-    """
-    try:
-        query = get_query_by_id(query_id)
-    except ValueError:
-        # A feedback event can arrive before the query write lands (F2).
-        return False
-    if not is_native_query(query.query_params):
+def _consume_first_fetch_skip(query_id: int, query_params: str | None) -> bool:
+    if not is_native_query(query_params):
         return False
     cursor, skipped = get_page_state_by_query_id(query_id)
     if skipped:
@@ -63,21 +69,23 @@ def should_skip_first_fetch(query_id: int) -> bool:
     return True
 
 
-def fetch_more_for_query(query_id: int) -> FetchMoreResult:
+def fetch_more_for_query(query_id: int, *, respect_first_skip: bool = False) -> FetchMoreResult:
     """Fetch and persist one more catalogue page.
 
     Non-blocking per-query lock: if a fetch is already running for this query,
     return immediately so overlapping background calls do not stack up.
     """
-    lock = _lock_for(query_id)
-    if not lock.acquire(blocking=False):
-        logger.info("Fetch-more already in flight for query %s; skipping", query_id)
-        return FetchMoreResult(added=0, exhausted=False)
-    try:
+    with _query_lock(query_id, blocking=False) as acquired:
+        if not acquired:
+            logger.info("Fetch-more already in flight for query %s; skipping", query_id)
+            return FetchMoreResult(added=0, exhausted=False)
         query = get_query_by_id(query_id)
         if not query.query_params:
             logger.warning("Fetch-more skipped for query %s: no stored query params", query_id)
             return FetchMoreResult(added=0, exhausted=True)
+
+        if respect_first_skip and _consume_first_fetch_skip(query_id, query.query_params):
+            return FetchMoreResult(added=0, exhausted=False)
 
         cursor, skipped = get_page_state_by_query_id(query_id)
         page = cursor + 1
@@ -128,5 +136,3 @@ def fetch_more_for_query(query_id: int) -> FetchMoreResult:
         set_page_state_for_query_id(query_id, page, skipped)
         logger.info("Fetch-more appended %s items to query %s", len(processed), query.id)
         return FetchMoreResult(added=len(processed), exhausted=exhausted)
-    finally:
-        lock.release()

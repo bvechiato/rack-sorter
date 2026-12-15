@@ -2,8 +2,8 @@ import { test, expect } from './fixtures';
 import { keywordSearch, openFirstCard } from './flow';
 import { pickAnchorImage } from './upload';
 
-test.describe('Step 7: error handling', () => {
-  test('POST /analyze failure -> toast + preview kept; retry works', async ({ page, mockApi }) => {
+test.describe('Error handling', () => {
+  test('Show error toast if photo analysis fails and allow retry', async ({ page, mockApi }) => {
     await page.goto('/');
     await mockApi.fail('analyze', 500, { detail: 'analysis crashed' });
     await pickAnchorImage(page);
@@ -26,7 +26,7 @@ test.describe('Step 7: error handling', () => {
     await expect(page.locator('.keyword-suggestions .keyword-chip').first()).toBeVisible();
   });
 
-  test('search failure -> setup + toast; dismiss clears', async ({ page, mockApi }) => {
+  test('Show dismissible error toast when search fails', async ({ page, mockApi }) => {
     await mockApi.fail('searchKeyword', 502, { detail: 'Upstream 502' });
     await page.goto('/');
     await page.locator('.keyword-wrapper input').fill('striped');
@@ -37,7 +37,7 @@ test.describe('Step 7: error handling', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
-  test('image search failure -> setup + toast', async ({ page, mockApi }) => {
+  test('Return to setup with error toast if image search fails', async ({ page, mockApi }) => {
     await mockApi.fail('fetchInitial', 500, { detail: 'image search failed' });
     await page.goto('/');
     await pickAnchorImage(page);
@@ -46,7 +46,7 @@ test.describe('Step 7: error handling', () => {
     await expect(page.getByRole('alert')).toContainText('image search failed');
   });
 
-  test('rating failure -> toast; REQUEST_FAILED; not a false success', async ({ page, mockApi }) => {
+  test('Show error toast if rating fails without faking success', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await mockApi.fail('rerankBatch', 500, { detail: 'Vector calculation error' });
     await openFirstCard(page);
@@ -56,7 +56,7 @@ test.describe('Step 7: error handling', () => {
     await expect(page.locator('.setup-screen')).toBeVisible();
   });
 
-  test('undo failure -> reopens confirmation', async ({ page, mockApi }) => {
+  test('Reopen undo confirmation with error if undo request fails', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     await mockApi.setLastFeedback({ item_url: 'https://www.vinted.fr/items/1001', feedback_type: 'MORE', concept: null, aesthetic: null });
     await openFirstCard(page);
@@ -71,7 +71,7 @@ test.describe('Step 7: error handling', () => {
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
   });
 
-  test('GET /feedback/last 404 safe; profile failure non-blocking', async ({ page, mockApi }) => {
+  test('Handle missing undo history and trait-profile errors gracefully', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped'); // default /feedback/last -> 404
     await expect(page.getByText(/ratings until new results/)).toBeVisible();
 

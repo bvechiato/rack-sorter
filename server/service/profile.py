@@ -18,6 +18,10 @@ from service.rerank import _assert_same_space, _unit
 logger = logging.getLogger(__name__)
 
 
+class EmptyTraitProfileError(ValueError):
+    """Pool has no candidates with CLIP vectors to build a trait profile."""
+
+
 # Profile is feedback-independent now (the top-N polygon is gone), so there is no need
 # to replay the fold. We only ensure CLIP vectors exist for legacy rows.
 def build_trait_profile(query_id: int, item_url: str | None = None, upload_id: int | None = None) -> dict:
@@ -42,7 +46,7 @@ def build_trait_profile(query_id: int, item_url: str | None = None, upload_id: i
             vectors[item.url] = vector
 
     if not vectors:
-        raise ValueError("no candidates with CLIP vectors; run a trait rerank first")
+        raise EmptyTraitProfileError("no candidates with CLIP vectors; run a trait rerank first")
 
     for url, vector in vectors.items():
         _assert_same_space(vector, axes[traits.TRAIT_KEYS[0]], url)

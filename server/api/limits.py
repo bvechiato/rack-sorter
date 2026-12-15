@@ -17,6 +17,7 @@ import config
 from api.tokens import hash_token
 
 WINDOW_SECONDS = 60
+MAX_TRACKED_KEYS = 1024
 TRUST_PROXY_HEADERS = config.TRUST_PROXY_HEADERS
 
 IP_LIMITS = {
@@ -59,6 +60,16 @@ def _check(request: Request, kind: str, *, heavy: bool = False) -> None:
 
     now = time.monotonic()
     with _lock:
+        if len(_hits) > MAX_TRACKED_KEYS:
+            stale = [k for k, ts in _hits.items() if not ts or now - ts[-1] >= WINDOW_SECONDS]
+            for k in stale:
+                _hits.pop(k, None)
+            if len(_hits) > MAX_TRACKED_KEYS:
+                non_global = [k for k in _hits if not k.startswith("global:")]
+                non_global.sort(key=lambda k: _hits[k][-1])
+                excess = len(_hits) - MAX_TRACKED_KEYS
+                for k in non_global[:excess]:
+                    _hits.pop(k, None)
         for key, limit in buckets:
             hits = _hits.get(key)
             if not hits:
@@ -83,8 +94,12 @@ async def limit_analyze(request: Request) -> None:
     _check(request, "analyze")
 
 
-async def limit_search(request: Request) -> None:
+def check_search_limit(request: Request) -> None:
     _check(request, "search", heavy=True)
+
+
+async def limit_search(request: Request) -> None:
+    check_search_limit(request)
 
 
 async def limit_rerank(request: Request) -> None:

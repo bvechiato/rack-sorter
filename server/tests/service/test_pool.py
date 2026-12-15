@@ -36,34 +36,45 @@ def _stub_rank(monkeypatch):
 
 def test_first_fetch_is_skipped_only_once_for_native_queries(monkeypatch):
     _stub_query(monkeypatch, params="search_by_image_id=06_abc")
+    fetched: list[str] = []
+    monkeypatch.setattr(
+        pool,
+        "fetch_image_search_page",
+        lambda params: fetched.append(params) or NativePage(items={_item("p2")}, total_pages=4),
+    )
+    monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: set())
+    monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
+    _stub_rank(monkeypatch)
 
-    assert pool.should_skip_first_fetch(7) is True
-    assert pool.should_skip_first_fetch(7) is False
+    first = pool.fetch_more_for_query(7, respect_first_skip=True)
+    second = pool.fetch_more_for_query(7, respect_first_skip=True)
+
+    assert first == FetchMoreResult(added=0, exhausted=False)
+    assert second == FetchMoreResult(added=1, exhausted=False)
+    assert len(fetched) == 1
 
 
 def test_keyword_queries_never_skip_a_fetch(monkeypatch):
     _stub_query(monkeypatch, params="search_text=blouse")
+    monkeypatch.setattr(pool, "scrape_vinted_pool", lambda params: [_item("p2")])
+    monkeypatch.setattr(pool, "get_item_urls_for_query", lambda query_id: set())
+    monkeypatch.setattr(pool, "insert_search_items", lambda query_id, items: None)
+    _stub_rank(monkeypatch)
 
-    assert pool.should_skip_first_fetch(7) is False
-    assert pool.should_skip_first_fetch(7) is False
+    first = pool.fetch_more_for_query(7, respect_first_skip=True)
 
-
-def test_first_fetch_check_is_fail_soft_before_the_query_write(monkeypatch):
-    def _missing(query_id):
-        raise ValueError("no query yet")
-
-    monkeypatch.setattr(pool, "get_query_by_id", _missing)
-
-    assert pool.should_skip_first_fetch(7) is False
+    assert first == FetchMoreResult(added=1, exhausted=False)
 
 
 def test_new_search_restores_the_first_fetch_skip(monkeypatch):
     _stub_query(monkeypatch, params="search_by_image_id=06_abc")
-    assert pool.should_skip_first_fetch(7) is True
+    monkeypatch.setattr(pool, "fetch_image_search_page", lambda params: pytest.fail("should skip first fetch"))
+
+    assert pool.fetch_more_for_query(7, respect_first_skip=True) == FetchMoreResult(added=0, exhausted=False)
 
     pool.reset_page_cursor(7)
 
-    assert pool.should_skip_first_fetch(7) is True
+    assert pool.fetch_more_for_query(7, respect_first_skip=True) == FetchMoreResult(added=0, exhausted=False)
 
 
 def test_fetch_more_merges_only_unseen_items(monkeypatch):
@@ -194,12 +205,9 @@ def test_fetch_more_stops_at_native_total_pages(monkeypatch, session_state):
 
 
 def test_fetch_more_skips_when_already_in_flight(monkeypatch):
-    lock = pool._lock_for(99)
-    lock.acquire()
-    try:
+    with pool._query_lock(99, blocking=False) as acquired:
+        assert acquired is True
         assert pool.fetch_more_for_query(99) == FetchMoreResult(added=0, exhausted=False)
-    finally:
-        lock.release()
 
 
 def test_fetch_more_passes_query_upload_and_keyword_mode_to_ranking(monkeypatch):

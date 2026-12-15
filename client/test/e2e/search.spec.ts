@@ -2,8 +2,8 @@ import { test, expect } from './fixtures';
 import { pickAnchorImage } from './upload';
 import { keywordSearch } from './flow';
 
-test.describe('Step 6: search', () => {
-  test('keyword mode -> POST /search_keyword, no upload; image mode -> POST /fetch_initial + X-Session-Token', async ({ page, mockApi }) => {
+test.describe('Initial search & edit', () => {
+  test('Route keyword searches and photo searches to their respective endpoints', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     const kwReq = mockApi.requestsTo('searchKeyword')[0];
     const kw = kwReq.body as Record<string, unknown>;
@@ -23,7 +23,7 @@ test.describe('Step 6: search', () => {
     expect(mockApi.requestsTo('searchKeyword').length).toBe(1); // unchanged
   });
 
-  test('filters sent correctly', async ({ page, mockApi }) => {
+  test('Selected marketplace filters are sent with search', async ({ page, mockApi }) => {
     await page.goto('/');
     await page.getByLabel('Max price').fill('30');
     await page.locator('.keyword-wrapper input').fill('striped');
@@ -39,7 +39,7 @@ test.describe('Step 6: search', () => {
     });
   });
 
-  test('loading screen shown while scraping', async ({ page }) => {
+  test('Show loading state while searching Vinted', async ({ page }) => {
     await page.goto('/');
     let release!: () => void;
     const gate = new Promise<void>(r => { release = r; });
@@ -55,7 +55,7 @@ test.describe('Step 6: search', () => {
     await expect(page.locator('.results-topbar', { hasText: 'No results' })).toBeVisible(); // results when ready
   });
 
-  test('results: N results for keyword; Edit; grid; open card', async ({ page }) => {
+  test('Browse results grid and open an item card', async ({ page }) => {
     await keywordSearch(page, 'striped');
     await expect(page.getByText(/results for striped/i)).toBeVisible();
     await expect(page.locator('.product-card').first()).toBeVisible();
@@ -66,7 +66,7 @@ test.describe('Step 6: search', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
   });
 
-  test('empty state; Edit search; Clear filters', async ({ page, mockApi }) => {
+  test('Empty results screen offers Edit search and Clear filters', async ({ page, mockApi }) => {
     await mockApi.override('searchKeyword', route =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ pool: [], query_id: 5 }) }));
     await page.goto('/');
@@ -78,7 +78,7 @@ test.describe('Step 6: search', () => {
     await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
   });
 
-  test('Edit keeps results; Back to results without re-searching; new search resets + fresh query_id', async ({ page, mockApi }) => {
+  test('Edit search filters or return to previous results', async ({ page, mockApi }) => {
     await keywordSearch(page, 'striped');
     const searchesBefore = mockApi.requestsTo('searchKeyword').length;
 
@@ -89,7 +89,7 @@ test.describe('Step 6: search', () => {
     expect(mockApi.requestsTo('searchKeyword').length).toBe(searchesBefore); // no re-search
   });
 
-  test('request failure -> setup + error toast', async ({ page, mockApi }) => {
+  test('Return to setup screen with error toast when search fails', async ({ page, mockApi }) => {
     await mockApi.fail('searchKeyword', 502, { detail: 'Upstream 502' });
     await page.goto('/');
     await page.locator('.keyword-wrapper input').fill('striped');

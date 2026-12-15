@@ -2,6 +2,7 @@
 
 import logging
 import threading
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -12,21 +13,38 @@ from model.repository.user_uploads import get_clip_embedding_by_upload_id
 logger = logging.getLogger(__name__)
 
 CLIP_DIM = 512
+_MAX_CACHE_ENTRIES = 512
 
 _anchor_cache: dict[int, np.ndarray] = {}
-_locks: dict[int, threading.Lock] = {}
+_anchor_cache_guard = threading.Lock()
+_locks: dict[int, tuple[threading.Lock, int]] = {}
 _locks_guard = threading.Lock()
 
 
-def _lock_for(key: int) -> threading.Lock:
+@contextmanager
+def _query_lock(key: int):
     with _locks_guard:
-        return _locks.setdefault(key, threading.Lock())
+        lock, refs = _locks.get(key, (threading.Lock(), 0))
+        _locks[key] = (lock, refs + 1)
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+        with _locks_guard:
+            cur_lock, cur_refs = _locks[key]
+            if cur_refs <= 1:
+                _locks.pop(key, None)
+            else:
+                _locks[key] = (cur_lock, cur_refs - 1)
 
 
 def get_anchor_clip_embedding(upload_id: int):
     """512-d CLIP embedding of the uploaded anchor image, cached per upload."""
-    if upload_id in _anchor_cache:
-        return _anchor_cache[upload_id]
+    with _anchor_cache_guard:
+        cached = _anchor_cache.get(upload_id)
+        if cached is not None:
+            return cached
 
     try:
         vector = get_clip_embedding_by_upload_id(upload_id)
@@ -50,7 +68,11 @@ def get_anchor_clip_embedding(upload_id: int):
             logger.warning("Could not compute anchor CLIP embedding for upload %d: %s", upload_id, fallback_error)
             return None
 
-    _anchor_cache[upload_id] = vector
+    with _anchor_cache_guard:
+        if upload_id not in _anchor_cache:
+            while len(_anchor_cache) >= _MAX_CACHE_ENTRIES:
+                _anchor_cache.pop(next(iter(_anchor_cache)), None)
+        _anchor_cache[upload_id] = vector
     return vector
 
 
@@ -64,7 +86,7 @@ def ensure_clip_embeddings(items, query_id: int):
 
     encoded = 0
     failed = 0
-    with _lock_for(query_id):
+    with _query_lock(query_id):
         for item in items:
             if getattr(item, "clip_embedding", None) is not None:
                 continue
